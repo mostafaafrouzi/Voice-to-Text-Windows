@@ -1,8 +1,8 @@
 import math
 import random
-from PyQt6.QtCore import Qt, QTimer, QRectF, QPropertyAnimation, QEasingCurve
-from PyQt6.QtGui import QColor, QPainter, QBrush, QPen, QLinearGradient
-from PyQt6.QtWidgets import QWidget
+from PySide6.QtCore import Qt, Slot, QTimer, QRectF
+from PySide6.QtGui import QColor, QPainter, QBrush, QLinearGradient
+from PySide6.QtWidgets import QWidget
 from ..core.engine import SpeechState
 
 
@@ -22,15 +22,21 @@ class WaveVisualizerWidget(QWidget):
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
-        self._timer.start(33)
+        self._timer.setInterval(33)
 
     def set_state(self, state: str):
         self._state = state
-        if state in (SpeechState.IDLE, SpeechState.SUCCESS, SpeechState.ERROR):
+        if state in (SpeechState.LISTENING, SpeechState.TRANSCRIBING):
+            self._timer.start()
+        else:
+            self._timer.stop()
+            self._current_levels = [0.08] * self._num_bars
             self._target_levels = [0.08] * self._num_bars
+            self.update()
 
+    @Slot(float)
     def set_audio_level(self, level: float):
-        if self._state not in (SpeechState.LISTENING,):
+        if self._state != SpeechState.LISTENING:
             return
         level = max(0.05, min(1.0, level))
         mults = [0.55, 0.88, 1.00, 0.82, 0.58]
@@ -41,14 +47,9 @@ class WaveVisualizerWidget(QWidget):
     def _tick(self):
         self._phase += 0.10
 
-        if self._state == SpeechState.TRANSCRIBING or self._state == SpeechState.LISTENING:
-            if self._state == SpeechState.TRANSCRIBING:
-                for i in range(self._num_bars):
-                    s = math.sin(self._phase + i * 0.9)
-                    self._target_levels[i] = 0.30 + 0.32 * s
-        elif self._state == SpeechState.IDLE:
+        if self._state == SpeechState.TRANSCRIBING:
             for i in range(self._num_bars):
-                self._target_levels[i] = 0.07 + 0.04 * math.sin(self._phase * 0.4 + i)
+                self._target_levels[i] = 0.32 + 0.27 * math.sin(self._phase + i * 0.9)
 
         for i in range(self._num_bars):
             self._current_levels[i] += (self._target_levels[i] - self._current_levels[i]) * 0.30

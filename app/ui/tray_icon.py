@@ -1,10 +1,11 @@
-from PyQt6.QtCore import pyqtSignal, Qt
-from PyQt6.QtGui import QAction
-from PyQt6.QtWidgets import QMenu, QSystemTrayIcon
+from PySide6.QtCore import Signal, Qt
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 from .theme import create_app_icon, get_check_icon_path
 from .theme_manager import resolve_theme, get_colors
 from .fonts import load_fonts, get_font, FONT_FAMILY
 from ..config import config
+from ..languages import SPEECH_LANGUAGES, language_name
 from ..core.autostart import is_autostart_enabled, set_autostart
 
 
@@ -13,14 +14,17 @@ class SystemTrayManager(QSystemTrayIcon):
     مدیریت آیکون سیستم‌تری ویندوز با منوی دسترسی سریع و تم هماهنگ.
     """
 
-    toggle_listening_requested = pyqtSignal()
-    toggle_language_requested = pyqtSignal()
-    open_settings_requested = pyqtSignal()
-    quit_requested = pyqtSignal()
+    toggle_listening_requested = Signal()
+    language_selected = Signal(str)
+    copy_requested = Signal()
+    cancel_requested = Signal()
+    show_widget_requested = Signal()
+    open_settings_requested = Signal()
+    quit_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(create_app_icon(), parent)
-        self.setToolTip("تبدیل گفتار به متن ویندوز ۱۱ (Voice-to-Text)")
+        self.setToolTip("تایپ صوتی ویندوز")
         load_fonts()
 
         self._init_menu()
@@ -39,12 +43,20 @@ class SystemTrayManager(QSystemTrayIcon):
 
         self.menu.addSeparator()
 
-        # زبان فعلی
-        cur_lang = config.get("language", "fa-IR")
-        lang_text = "🌐 زبان: فارسی" if cur_lang.startswith("fa") else "🌐 Language: English"
-        self.lang_action = QAction(lang_text, self.menu)
-        self.lang_action.triggered.connect(self.toggle_language_requested.emit)
-        self.menu.addAction(self.lang_action)
+        self.language_menu = self.menu.addMenu("زبان گفتار")
+        self.language_actions = {}
+        for code, name in SPEECH_LANGUAGES.items():
+            action = self.language_menu.addAction(name)
+            action.setCheckable(True)
+            action.triggered.connect(lambda checked, code=code: self.language_selected.emit(code))
+            self.language_actions[code] = action
+        self.copy_action = self.menu.addAction("کپی آخرین دیکته")
+        self.copy_action.setEnabled(False)
+        self.copy_action.triggered.connect(self.copy_requested.emit)
+        self.cancel_action = self.menu.addAction("لغو دیکته")
+        self.cancel_action.setEnabled(False)
+        self.cancel_action.triggered.connect(self.cancel_requested.emit)
+        self.menu.addAction("نمایش ویجت", self.show_widget_requested.emit)
 
         # تنظیمات
         self.settings_action = QAction("⚙️ تنظیمات...", self.menu)
@@ -110,9 +122,10 @@ class SystemTrayManager(QSystemTrayIcon):
     def refresh_menu(self):
         hotkey_str = config.get("hotkey", "ctrl+alt+v").upper()
         self.toggle_action.setText(f"🎤 شروع / توقف تایپ صوتی (\u200E{hotkey_str}\u200E)")
-        cur_lang = config.get("language", "fa-IR")
-        lang_text = "🌐 زبان: فارسی" if cur_lang.startswith("fa") else "🌐 Language: English"
-        self.lang_action.setText(lang_text)
+        current = config.get("language")
+        self.language_menu.setTitle(f"زبان گفتار · {language_name(current)}")
+        for code, action in self.language_actions.items():
+            action.setChecked(code == current)
         self.autostart_action.setChecked(is_autostart_enabled())
         self.update_theme()
 
@@ -121,8 +134,5 @@ class SystemTrayManager(QSystemTrayIcon):
         config.set("autostart", checked)
 
     def _on_tray_activated(self, reason):
-        if reason in (
-            QSystemTrayIcon.ActivationReason.Trigger,
-            QSystemTrayIcon.ActivationReason.DoubleClick
-        ):
-            self.toggle_listening_requested.emit()
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            self.show_widget_requested.emit()

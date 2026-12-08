@@ -3,7 +3,7 @@
 """
 import os
 import sys
-from PyQt6.QtGui import QFontDatabase, QFont
+from PySide6.QtGui import QFontDatabase, QFont
 
 
 FONT_FAMILY = "Vazirmatn"

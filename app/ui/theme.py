@@ -1,9 +1,9 @@
 """
 تم و استایل‌های بصری مدرن ویندوز ۱۱ (Fluent Design) — نسخه ۲.
 """
-from PyQt6.QtGui import QColor, QPainter, QPen, QBrush, QLinearGradient, QRadialGradient
-from PyQt6.QtCore import Qt, QRectF
-from PyQt6.QtWidgets import QWidget
+from PySide6.QtGui import QColor, QPainter, QPen, QBrush, QLinearGradient, QRadialGradient
+from PySide6.QtCore import Qt, QRectF
+from PySide6.QtWidgets import QWidget
 
 # پالت رنگی اصلی
 COLOR_BG = "#0d1117"
@@ -243,7 +243,7 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 def create_app_icon(color_hex: str = COLOR_ACCENT) -> "QIcon":
     import os
     import sys
-    from PyQt6.QtGui import QPixmap, QIcon
+    from PySide6.QtGui import QPixmap, QIcon
 
     # ابتدا بررسی وجود فایل رسمی آیکون ویندوز
     if getattr(sys, "frozen", False):

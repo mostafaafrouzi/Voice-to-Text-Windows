@@ -1,8 +1,13 @@
 ; Voice-to-Text Windows 11 — Inno Setup Script
 ; Generated automatically by build_installer.py
 
+#ifndef PortableSource
+  #define PortableSource "..\dist\VoiceToText"
+#endif
 #define AppName "Voice-to-Text Windows"
-#define AppVersion "2.2.4"
+#ifndef AppVersion
+  #define AppVersion "2.4.2"
+#endif
 #define AppPublisher "Mostafa Afrouzi"
 #define AppURL "https://github.com/mostafaafrouzi/Voice-to-Text-Windows"
 #define AppExeName "VoiceToText.exe"
@@ -37,8 +42,9 @@ DisableDirPage=no
 DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName} v{#AppVersion}
-MinVersion=10.0
-ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.17763
+ArchitecturesAllowed=x64os
+ArchitecturesInstallIn64BitMode=x64os
 CloseApplications=yes
 CloseApplicationsFilter=*{#AppExeName}
 RestartApplications=no
@@ -52,11 +58,11 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 Name: "startupentry"; Description: "Start &automatically with Windows"; GroupDescription: "System integration:"
 
 [Files]
-Source: "..\dist\VoiceToText\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PortableSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; Comment: "Voice-to-Text Windows 11"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon; IconFilename: "{app}\{#AppExeName}"; Comment: "Voice-to-Text Windows 11"
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; Comment: "Voice-to-Text Windows"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon; IconFilename: "{app}\{#AppExeName}"; Comment: "Voice-to-Text Windows"
 
 [Registry]
 ; Startup entry (if user selected it during install)
@@ -66,12 +72,3 @@ Root: HKCU; Subkey: "Software\{#AppPublisher}\{#AppName}"; ValueType: string; Va
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent unchecked
-
-[UninstallRun]
-Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM {#AppExeName}"; Flags: runhidden; RunOnceId: "KillVoiceToText"
-
-[Code]
-function InitializeSetup(): Boolean;
-begin
-  Result := True;
-end;

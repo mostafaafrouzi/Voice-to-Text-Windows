@@ -1,15 +1,15 @@
 import ctypes
 import math
-from PyQt6.QtCore import (
-    Qt, QPoint, pyqtSignal, QObject, QRectF, QTimer,
+from PySide6.QtCore import (
+    Qt, QPoint, Signal, Slot, QObject, QRectF, QTimer,
     QPropertyAnimation, QEasingCurve, QSize
 )
-from PyQt6.QtGui import (
+from PySide6.QtGui import (
     QColor, QPainter, QBrush, QPen, QCursor, QGuiApplication,
-    QFont, QLinearGradient, QRadialGradient
+    QFont, QIcon, QPixmap, QLinearGradient, QRadialGradient
 )
-from PyQt6.QtWidgets import (
-    QWidget, QHBoxLayout, QVBoxLayout, QPushButton, QLabel,
+from PySide6.QtWidgets import (
+    QWidget, QHBoxLayout, QVBoxLayout, QPushButton, QLabel, QMenu,
     QGraphicsDropShadowEffect, QToolTip, QSizePolicy
 )
 from .theme import (
@@ -21,7 +21,7 @@ from .wave_widget import WaveVisualizerWidget
 from .fonts import load_fonts, get_font, FONT_FAMILY
 from ..config import config
 from ..core.engine import SpeechEngine, SpeechState
-from ..core.injector import save_target_window
+from ..languages import SPEECH_LANGUAGES, language_name
 
 user32 = ctypes.windll.user32
 GWL_EXSTYLE = -20
@@ -32,15 +32,38 @@ WS_EX_TOOLWINDOW = 0x00000080
 
 class QtBridge(QObject):
     """پل ارتباطی ایمن بین thread‌های پس‌زمینه و UI اصلی."""
-    state_changed = pyqtSignal(str, str)
-    level_changed = pyqtSignal(float)
-    hotkey_triggered = pyqtSignal()
+    state_changed = Signal(str, str)
+    level_changed = Signal(float)
+    hotkey_triggered = Signal()
+    update_available = Signal(object)
+    text_ready = Signal()
+    preview_changed = Signal(str)
+
+
+def _control_icon(color, *, close=False):
+    pixels = QPixmap(32, 32)
+    pixels.setDevicePixelRatio(2)
+    pixels.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixels)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(color), 1.5)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    if close:
+        painter.drawLine(4, 4, 12, 12)
+        painter.drawLine(12, 4, 4, 12)
+    else:
+        for y, thumb in ((4, 5), (8, 10), (12, 6)):
+            painter.drawLine(2, y, 14, y)
+            painter.drawLine(thumb, y - 1, thumb, y + 1)
+    painter.end()
+    return QIcon(pixels)
 
 
 class MicButton(QWidget):
     """دکمه میکروفون گرد مدرن با حلقه نئونی و انیمیشن ضربان."""
 
-    clicked = pyqtSignal()
+    clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -56,10 +79,15 @@ class MicButton(QWidget):
 
         self._anim_timer = QTimer(self)
         self._anim_timer.timeout.connect(self._pulse_tick)
-        self._anim_timer.start(35)
+        self._anim_timer.setInterval(35)
 
     def set_state(self, state: str):
         self._state = state
+        if state == SpeechState.LISTENING:
+            self._anim_timer.start()
+        else:
+            self._anim_timer.stop()
+            self._pulse = 0.0
         self.update()
 
     def set_theme(self, is_dark: bool):
@@ -158,12 +186,13 @@ class MicButton(QWidget):
 
 
 class FloatingPillWidget(QWidget):
+    language_changed = Signal()
     """
     ویجت شناور کپسولی مدرن ویندوز ۱۱ با پشتیبانی کامل از تم تاریک/روشن،
     فونت زیبای Vazirmatn، مدیریت دقیق متون دوجهته (BiDi) و عدم اشغال فوکوس.
     """
 
-    open_settings_requested = pyqtSignal()
+    open_settings_requested = Signal()
 
     def __init__(self, engine: SpeechEngine, parent=None):
         super().__init__(parent)
@@ -174,6 +203,7 @@ class FloatingPillWidget(QWidget):
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint |
+            Qt.WindowType.WindowDoesNotAcceptFocus |
             Qt.WindowType.WindowStaysOnTopHint |
             Qt.WindowType.Tool
         )
@@ -228,6 +258,7 @@ class FloatingPillWidget(QWidget):
         center_layout.addWidget(self.wave_widget, 0, Qt.AlignmentFlag.AlignHCenter)
 
         self.status_label = QLabel(self._get_idle_text(), center_col)
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)
         self.status_label.setObjectName("StatusText")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status_label.setFont(get_font(10))
@@ -240,36 +271,36 @@ class FloatingPillWidget(QWidget):
         right_layout.setSpacing(4)
         right_layout.setContentsMargins(0, 0, 0, 0)
 
-        # دکمه تغییر زبان (FA / EN)
-        cur_lang = config.get("language", "fa-IR")
-        lang_text = "FA" if cur_lang.startswith("fa") else "EN"
-        self.lang_btn = QPushButton(lang_text, self.container)
+        self.lang_btn = QPushButton(self.container)
         self.lang_btn.setObjectName("LangButton")
-        self.lang_btn.setFixedSize(34, 26)
+        self.lang_btn.setFixedSize(56, 26)
         self.lang_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.lang_btn.setFont(get_font(10, QFont.Weight.Bold))
         self.lang_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # NoFocus
         self.lang_btn.clicked.connect(self._on_toggle_language)
+        self.refresh_language()
         right_layout.addWidget(self.lang_btn)
 
         # دکمه تنظیمات
-        self.settings_btn = QPushButton("⚙", self.container)
+        self.settings_btn = QPushButton(self.container)
         self.settings_btn.setObjectName("SettingsBtn")
         self.settings_btn.setFixedSize(28, 28)
         self.settings_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.settings_btn.setFont(get_font(13))
         self.settings_btn.setToolTip("تنظیمات")
+        self.settings_btn.setAccessibleName("تنظیمات")
         self.settings_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # NoFocus
         self.settings_btn.clicked.connect(self.open_settings_requested.emit)
         right_layout.addWidget(self.settings_btn)
 
         # دکمه مخفی کردن
-        self.hide_btn = QPushButton("✕", self.container)
+        self.hide_btn = QPushButton(self.container)
         self.hide_btn.setObjectName("HideBtn")
         self.hide_btn.setFixedSize(24, 24)
         self.hide_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.hide_btn.setFont(get_font(11))
         self.hide_btn.setToolTip("مخفی کردن ویجت (برنامه در کنار ساعت فعال است)")
+        self.hide_btn.setAccessibleName("پنهان کردن ویجت")
         self.hide_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # NoFocus
         self.hide_btn.clicked.connect(self.hide)
         right_layout.addWidget(self.hide_btn)
@@ -307,6 +338,8 @@ class FloatingPillWidget(QWidget):
             btn_hover_text = "#1f2328"
 
         self.mic_btn.set_theme(is_dark)
+        self.settings_btn.setIcon(_control_icon(btn_text))
+        self.hide_btn.setIcon(_control_icon(btn_text, close=True))
 
         qss = f"""
         #PillContainer {{
@@ -357,7 +390,8 @@ class FloatingPillWidget(QWidget):
         }}
         """
         self.container.setStyleSheet(qss)
-        self.status_label.setText(self._get_idle_text())
+        if self.engine.state == SpeechState.IDLE:
+            self.status_label.setText(self._get_idle_text())
 
     def _apply_no_activate(self):
         try:
@@ -372,18 +406,27 @@ class FloatingPillWidget(QWidget):
         self.bridge.level_changed.connect(self.wave_widget.set_audio_level)
         self.bridge.hotkey_triggered.connect(self._on_hotkey_triggered)
 
+        self.bridge.preview_changed.connect(self._show_preview)
+        self.engine.on_preview = self.bridge.preview_changed.emit
         self.engine.on_state_change = lambda st, msg: self.bridge.state_changed.emit(st, msg)
         self.engine.on_level_change = lambda lvl: self.bridge.level_changed.emit(lvl)
 
+    @Slot(str)
+    def _show_preview(self, text):
+        if self.engine.state == SpeechState.LISTENING:
+            self.status_label.setText(self.status_label.fontMetrics().elidedText(
+                text or "در حال گوش دادن…", Qt.TextElideMode.ElideLeft, self.status_label.width()))
+            self.status_label.setToolTip(text)
+
     def _on_hotkey_triggered(self):
-        """ذخیره پنجره هدف قبل از toggle — از طریق میانبر صفحه‌کلید."""
-        if self.engine.state in (SpeechState.IDLE, SpeechState.SUCCESS, SpeechState.ERROR):
-            save_target_window()
         self.engine.toggle()
 
+    @Slot(str, str)
     def _update_state_ui(self, state: str, message: str):
         self.mic_btn.set_state(state)
         self.wave_widget.set_state(state)
+        self.mic_btn.setToolTip("توقف ضبط" if state == SpeechState.LISTENING else "تایپ صوتی")
+        self.status_label.setToolTip(message)
         c = self._colors if self._colors else get_colors(self._current_theme_name)
 
         if state == SpeechState.LISTENING:
@@ -393,7 +436,7 @@ class FloatingPillWidget(QWidget):
                 self.show()
 
         elif state == SpeechState.TRANSCRIBING:
-            self.status_label.setText("در حال تایپ...")
+            self.status_label.setText("تکمیل دیکته…")
             self.status_label.setStyleSheet(f"color: {c['mic_transcribing']}; font-weight: bold;")
 
         elif state == SpeechState.SUCCESS:
@@ -401,38 +444,55 @@ class FloatingPillWidget(QWidget):
             self.status_label.setStyleSheet(f"color: {c['mic_success']}; font-weight: bold;")
 
         elif state == SpeechState.ERROR:
-            err_msg = message if message else "⚠ خطا در اتصال"
-            self.status_label.setText(err_msg[:24])
+            self.status_label.setText(self.status_label.fontMetrics().elidedText(
+                message or "خطا در تایپ صوتی", Qt.TextElideMode.ElideRight,
+                self.status_label.width(),
+            ))
             self.status_label.setStyleSheet(f"color: {c['mic_error']};")
 
         else:
-            self.status_label.setText(self._get_idle_text())
+            self.status_label.setText(message or self._get_idle_text())
             self.status_label.setStyleSheet(f"color: {c['text_secondary']};")
 
     def _on_mic_clicked(self):
-        """ذخیره پنجره هدف قبل از شروع ضبط — از طریق کلیک روی دکمه میکروفون."""
-        if self.engine.state in (SpeechState.IDLE, SpeechState.SUCCESS, SpeechState.ERROR):
-            save_target_window()
         self.engine.toggle()
 
+    def refresh_language(self):
+        code = config.get("language")
+        self.lang_btn.setText(code)
+        self.lang_btn.setToolTip(language_name(code))
+        self.lang_btn.setAccessibleName("زبان گفتار")
+
     def _on_toggle_language(self):
-        cur = config.get("language", "fa-IR")
-        new_lang = "en-US" if cur.startswith("fa") else "fa-IR"
-        config.set("language", new_lang)
-        self.lang_btn.setText("EN" if new_lang == "en-US" else "FA")
-        label = "زبان گفتار: انگلیسی (en-US)" if new_lang == "en-US" else "زبان گفتار: فارسی (fa-IR)"
-        QToolTip.showText(QCursor.pos(), label, self)
+        menu = QMenu(self)
+        current = config.get("language")
+        choices = {}
+        for code, name in SPEECH_LANGUAGES.items():
+            action = menu.addAction(name)
+            action.setCheckable(True)
+            action.setChecked(code == current)
+            choices[action] = code
+        selected = menu.exec(self.lang_btn.mapToGlobal(self.lang_btn.rect().bottomLeft()))
+        menu.deleteLater()
+        if selected in choices:
+            config.set("language", choices[selected])
+            self.refresh_language()
+            self.language_changed.emit()
 
     def _restore_position(self):
         x = config.get("widget_x", -1)
         y = config.get("widget_y", -1)
-        if x >= 0 and y >= 0:
+        if (x, y) != (-1, -1) and any(
+            screen.availableGeometry().contains(QPoint(x, y) + self.rect().center())
+            for screen in QGuiApplication.screens()
+        ):
             self.move(x, y)
         else:
             screen = QGuiApplication.primaryScreen()
             if screen:
                 g = screen.availableGeometry()
-                self.move(g.x() + (g.width() - self.width()) // 2, g.y() + g.height() - self.height() - 56)
+                self.move(g.x() + (g.width() - self.width()) // 2, g.y() + g.height() - self.height() - 90)
+        self.raise_()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:

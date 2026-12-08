@@ -1,18 +1,22 @@
-from PyQt6.QtCore import Qt, pyqtSignal, QThread, pyqtSignal as Signal, QTimer
-from PyQt6.QtGui import QFont, QColor, QKeyEvent, QKeySequence
-from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QGroupBox, QScrollArea,
+from threading import Thread
+
+from PySide6.QtCore import Qt, Signal, Slot, QTimer, QUrl
+from PySide6.QtGui import QFont, QColor, QKeyEvent, QDesktopServices, QPainter, QPen
+from PySide6.QtWidgets import (
+    QDialog, QVBoxLayout, QHBoxLayout, QScrollArea,
     QLabel, QLineEdit, QComboBox, QCheckBox,
     QPushButton, QSlider, QMessageBox, QWidget,
-    QFrame, QProgressBar, QTabWidget
+    QFrame
 )
 from .theme import create_app_icon
 from .fonts import load_fonts, get_font, FONT_FAMILY
 from .theme_manager import AppTheme, resolve_theme, is_windows_dark_mode, build_settings_style, get_colors
-from ..config import config
+from ..config import config, valid_proxy
+from ..languages import SPEECH_LANGUAGES
 from ..core.audio_meter import get_input_devices
+from ..core.hotkey import parse_hotkey
 from ..core.autostart import is_autostart_enabled, set_autostart
-from ..core.updater import check_for_updates, download_and_install_update, UpdateResult
+from ..core.updater import check_for_updates, UpdateResult
 from ..version import __version__, __github_url__
 
 # کلیدهای رزرو شده ویندوز که نمی‌توان override کرد
@@ -62,7 +66,7 @@ class HotkeyRecorderWidget(QWidget):
     ویجت تعریف میانبر به سبک گفتار-محور — کاربر روی دکمه کلیک می‌کند
     سپس کلیدهای دلخواه را فشار می‌دهد. میانبر بلافاصله ثبت می‌شود.
     """
-    hotkey_changed = pyqtSignal(str)  # نوشته جدید به فرم pynput (ctrl+alt+v)
+    hotkey_changed = Signal(str)  # نوشته جدید به فرم pynput (ctrl+alt+v)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -189,14 +193,6 @@ class HotkeyRecorderWidget(QWidget):
         return "+".join(parts) if len(parts) >= 1 else ""
 
 
-class UpdateCheckerThread(QThread):
-    result_ready = Signal(object)
-
-    def run(self):
-        result = check_for_updates(timeout=10)
-        self.result_ready.emit(result)
-
-
 class SectionCard(QWidget):
     def __init__(self, title: str, parent=None):
         super().__init__(parent)
@@ -233,24 +229,39 @@ def _get_check_icon_path() -> str:
     return p.replace("\\", "/")
 
 
-class SettingsDialog(QDialog):
-    settings_saved = pyqtSignal()
+class SettingsComboBox(QComboBox):
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor("#7a8796"), 1.5))
+        x = 14 if self.layoutDirection() == Qt.LayoutDirection.RightToLeft else self.width() - 14
+        y = self.height() // 2
+        painter.drawLine(x - 4, y - 2, x, y + 2)
+        painter.drawLine(x, y + 2, x + 4, y - 2)
+        painter.end()
 
-    def __init__(self, parent=None):
+
+class SettingsDialog(QDialog):
+    settings_saved = Signal()
+    update_checked = Signal(object)
+
+    def __init__(self, parent=None, *, register_hotkey=None):
         super().__init__(parent)
         load_fonts()
         self.setWindowTitle(f"تنظیمات — Voice-to-Text Windows v{__version__}")
         self.setWindowIcon(create_app_icon())
-        self.setFixedSize(520, 680)
+        self.setMinimumSize(460, 400)
+        self.resize(540, min(680, self.screen().availableGeometry().height() - 70))
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.setFont(get_font(12))
 
-        self._update_thread = None
-        self._pending_download_url = ""
+        self._register_hotkey = register_hotkey
 
         self._init_ui()
         self._apply_theme()
         self._load_values()
+        self.update_checked.connect(self._on_update_result)
 
     def _get_theme_colors(self, theme_choice: str = None):
         setting = theme_choice if theme_choice is not None else config.get("theme", "system")
@@ -423,19 +434,6 @@ QScrollBar::handle:vertical {{
     min-height: 30px;
 }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-QProgressBar {{
-    border: 1px solid {c["border"]};
-    border-radius: 6px;
-    background: {c["bg_card"]};
-    height: 12px;
-    text-align: center;
-    color: {c["text_primary"]};
-    font-size: 10px;
-}}
-QProgressBar::chunk {{
-    background: {c["accent"]};
-    border-radius: 6px;
-}}
 QLabel#HotkeyDisplay {{
     background-color: {c["bg"]};
     border: 1.5px solid {c["border"]};
@@ -469,8 +467,8 @@ QPushButton#RecordHotkeyBtn:hover {{
         return btn
 
     def _make_combo(self, width: int = 230) -> QComboBox:
-        from PyQt6.QtWidgets import QListView
-        c = QComboBox()
+        from PySide6.QtWidgets import QListView
+        c = SettingsComboBox()
         c.setView(QListView())
         c.setFont(get_font(12))
         c.setMinimumWidth(width)
@@ -517,7 +515,7 @@ QPushButton#RecordHotkeyBtn:hover {{
         hr.addWidget(ver_lbl)
         hl.addLayout(hr)
 
-        sub = QLabel("تایپ صوتی هوشمند ویندوز ۱۱")
+        sub = QLabel("تایپ صوتی ویندوز")
         sub.setObjectName("HeaderSub")
         sub.setFont(get_font(12))
         hl.addWidget(sub)
@@ -537,8 +535,8 @@ QPushButton#RecordHotkeyBtn:hover {{
         c1 = SectionCard("🎙 تشخیص گفتار و زبان")
         row = QHBoxLayout(); row.addWidget(self._make_label("زبان پیش‌فرض:"))
         self.lang_combo = self._make_combo()
-        self.lang_combo.addItem("🇮🇷  فارسی ایران (Persian)", "fa-IR")
-        self.lang_combo.addItem("🇺🇸  English (United States)", "en-US")
+        for code, name in SPEECH_LANGUAGES.items():
+            self.lang_combo.addItem(name, code)
         row.addWidget(self.lang_combo); c1.body_layout.addLayout(row)
 
         row2 = QHBoxLayout(); row2.addWidget(self._make_label("میکروفون:"))
@@ -546,27 +544,51 @@ QPushButton#RecordHotkeyBtn:hover {{
         self._fill_microphones()
         row2.addWidget(self.mic_combo); c1.body_layout.addLayout(row2)
 
-        self.punct_check = self._make_check("تبدیل کلمات نگارشی صوتی (نقطه، ویرگول، علامت سوال...)")
+        self.punct_check = self._make_check("فرمان‌های نگارشی فارسی و انگلیسی")
         self.half_space_check = self._make_check("اعمال نیم‌فاصله فارسی (می‌رود، کتاب‌ها...)")
         self.digits_check = self._make_check("ارقام فارسی (۱۲۳ به جای 123)")
         c1.body_layout.addWidget(self.punct_check)
         c1.body_layout.addWidget(self.half_space_check)
         c1.body_layout.addWidget(self.digits_check)
+
+        row_proxy = QHBoxLayout()
+        row_proxy.addWidget(self._make_label("پروکسی (اختیاری):"))
+        self.proxy_edit = self._make_lineedit("مثال: http://127.0.0.1:10809")
+        row_proxy.addWidget(self.proxy_edit)
+        c1.body_layout.addLayout(row_proxy)
+
         bl.addWidget(c1)
 
         # ---- کارت ۲: Streaming ----
-        c2 = SectionCard("⚡ Streaming (تبدیل همزمان مثل Gboard)")
-        hint = QLabel("هر چند ثانیه یک قطعه صوتی به Google ارسال شده و متن بلافاصله تایپ می‌شود.")
+        c2 = SectionCard("سرعت و پایان ضبط")
+        hint = QLabel("در حالت زنده، فارسی و انگلیسی روی دستگاه پردازش می‌شوند و کلمات حین صحبت درج می‌شوند. سایر زبان‌ها آنلاین هستند. حالت کامل تا ۴۵ ثانیه ضبط می‌کند و پس از توقف می‌فرستد.")
         hint.setObjectName("SettingsHint")
         hint.setFont(get_font(11)); hint.setWordWrap(True)
         c2.body_layout.addWidget(hint)
 
-        row_ch = QHBoxLayout(); row_ch.addWidget(self._make_label("طول هر قطعه:"))
-        self.chunk_lbl = QLabel("۱.۵ ثانیه")
+        row_mode = QHBoxLayout()
+        row_mode.addWidget(self._make_label("حالت تشخیص"))
+        self.mode_combo = self._make_combo()
+        self.mode_combo.addItem("زنده و آفلاین (فارسی و انگلیسی)؛ سایر زبان‌ها آنلاین", "live")
+        self.mode_combo.addItem("زنده با مدل سبک فارسی", "live_fast")
+        self.mode_combo.addItem("آنلاین پس از هر عبارت", "cloud")
+        self.mode_combo.addItem("کامل پس از پایان ضبط", "complete")
+        row_mode.addWidget(self.mode_combo)
+        c2.body_layout.addLayout(row_mode)
+
+        row_ch = QHBoxLayout(); row_ch.addWidget(self._make_label("زمان ترجیحی هر عبارت"))
+        self.chunk_lbl = QLabel("۳ ثانیه")
         self.chunk_lbl.setObjectName("ChunkLbl")
         self.chunk_slider = QSlider(Qt.Orientation.Horizontal)
-        self.chunk_slider.setRange(10, 40)
+        self.chunk_slider.setRange(10, 60)
         self.chunk_slider.valueChanged.connect(lambda v: self.chunk_lbl.setText(f"{'%.1f' % (v/10)} ثانیه"))
+        def update_chunk_slider():
+            mode = self.mode_combo.currentData()
+            from ..core.live import LIVE_MODELS
+            self.chunk_slider.setEnabled(mode == "cloud" or (mode in ("live", "live_fast") and self.lang_combo.currentData() not in LIVE_MODELS))
+        self.mode_combo.currentIndexChanged.connect(update_chunk_slider)
+        self.lang_combo.currentIndexChanged.connect(update_chunk_slider)
+        update_chunk_slider()
         row_ch.addWidget(self.chunk_slider); row_ch.addWidget(self.chunk_lbl)
         c2.body_layout.addLayout(row_ch)
 
@@ -577,7 +599,7 @@ QPushButton#RecordHotkeyBtn:hover {{
         self.silence_lbl = QLabel("۰.۸ ثانیه")
         self.silence_lbl.setObjectName("SilenceLbl")
         self.silence_slider = QSlider(Qt.Orientation.Horizontal)
-        self.silence_slider.setRange(5, 25)
+        self.silence_slider.setRange(8, 40)
         self.silence_slider.valueChanged.connect(lambda v: self.silence_lbl.setText(f"{'%.1f' % (v/10)} ثانیه"))
         row_s.addWidget(self.silence_slider); row_s.addWidget(self.silence_lbl)
         c2.body_layout.addLayout(row_s)
@@ -607,9 +629,9 @@ QPushButton#RecordHotkeyBtn:hover {{
 
         row_inj = QHBoxLayout(); row_inj.addWidget(self._make_label("روش درج متن:"))
         self.inject_combo = self._make_combo()
-        self.inject_combo.addItem("🚀 تایپ مستقیم در برنامه فعال (پیشنهادی - هوشمند و روان)", "direct")
-        self.inject_combo.addItem("📋 فقط ذخیره در کلیپ‌بورد (بدون تایپ در پنجره)", "clipboard")
-        self.inject_combo.addItem("⌨ شبیه‌سازی کیبورد (SendInput کاراکتر به کاراکتر)", "unicode")
+        self.inject_combo.addItem("درج یک‌جای عبارت در پنجره مقصد", "direct")
+        self.inject_combo.addItem("تایپ یونیکد بدون استفاده از کلیپ‌بورد", "unicode")
+        self.inject_combo.addItem("فقط کپی متن در کلیپ‌بورد", "clipboard")
         row_inj.addWidget(self.inject_combo); c3.body_layout.addLayout(row_inj)
         bl.addWidget(c3)
 
@@ -638,24 +660,21 @@ QPushButton#RecordHotkeyBtn:hover {{
         self.update_status_lbl.setWordWrap(True)
         c5.body_layout.addWidget(self.update_status_lbl)
 
-        self.update_progress = QProgressBar()
-        self.update_progress.setVisible(False)
-        self.update_progress.setFixedHeight(12)
-        c5.body_layout.addWidget(self.update_progress)
-
         upd_row = QHBoxLayout()
         self.check_update_btn = self._make_btn("بررسی بروزرسانی")
         self.check_update_btn.clicked.connect(self._manual_check_update)
-        self.download_update_btn = self._make_btn("دانلود و نصب", primary=True)
+        self.download_update_btn = self._make_btn("دریافت از گیت‌هاب", primary=True)
         self.download_update_btn.setVisible(False)
-        self.download_update_btn.clicked.connect(self._start_download)
+        self.download_update_btn.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl(f"{__github_url__}/releases/latest"))
+        )
         upd_row.addWidget(self.check_update_btn)
         upd_row.addWidget(self.download_update_btn)
         upd_row.addStretch()
         c5.body_layout.addLayout(upd_row)
 
         gh_btn = self._make_btn("صفحه GitHub ↗")
-        gh_btn.clicked.connect(lambda: __import__('webbrowser').open(__github_url__))
+        gh_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(__github_url__)))
         c5.body_layout.addWidget(gh_btn)
         bl.addWidget(c5)
 
@@ -701,16 +720,26 @@ QPushButton#RecordHotkeyBtn:hover {{
     def _load_values(self):
         idx = self.lang_combo.findData(config.get("language", "fa-IR"))
         if idx >= 0: self.lang_combo.setCurrentIndex(idx)
+        name = config.get("microphone_name")
         idx = self.mic_combo.findData(config.get("microphone_index"))
+        if name and (idx <= 0 or self.mic_combo.itemText(idx) != name):
+            idx = self.mic_combo.findText(name, Qt.MatchFlag.MatchExactly)
+            if idx < 0:
+                self.mic_combo.addItem(name, config.get("microphone_index"))
+                idx = self.mic_combo.count() - 1
         if idx >= 0: self.mic_combo.setCurrentIndex(idx)
         self.punct_check.setChecked(bool(config.get("enable_persian_punctuation", True)))
         self.half_space_check.setChecked(bool(config.get("enable_half_space", True)))
         self.digits_check.setChecked(bool(config.get("persian_digits", False)))
-        self.chunk_slider.setValue(max(10, min(40, int(float(config.get("stream_chunk_secs", 1.5)) * 10))))
+        self.proxy_edit.setText(config.get("proxy", ""))
+        self.mode_combo.setCurrentIndex(self.mode_combo.findData(config.get("recognition_mode")))
+        self.chunk_slider.setValue(round(config.get("stream_chunk_secs") * 10))
         self.auto_stop_check.setChecked(bool(config.get("auto_stop_on_silence", True)))
-        self.silence_slider.setValue(max(5, min(25, int(float(config.get("silence_timeout", 0.8)) * 10))))
+        self.silence_slider.setValue(round(float(config.get("silence_timeout", 1.2)) * 10))
         self.hotkey_recorder.set_hotkey(config.get("hotkey", "ctrl+alt+v"))
-        idx = self.inject_combo.findData(config.get("injection_method", "direct"))
+        method = config.get("injection_method")
+        method = {"clipboard_only": "clipboard", "sendinput": "unicode"}.get(method, method)
+        idx = self.inject_combo.findData(method)
         if idx >= 0: self.inject_combo.setCurrentIndex(idx)
         self.theme_combo.blockSignals(True)
         idx = self.theme_combo.findData(config.get("theme", "system"))
@@ -731,13 +760,29 @@ QPushButton#RecordHotkeyBtn:hover {{
                 "لطفاً ترکیب دیگری انتخاب کنید.")
             return
 
+        proxy = self.proxy_edit.text().strip()
+        if not valid_proxy(proxy):
+            QMessageBox.warning(self, "نشانی پروکسی", "نشانی کامل مانند http://127.0.0.1:10809 را وارد کنید.")
+            return
+        try:
+            parse_hotkey(hotkey)
+        except ValueError:
+            QMessageBox.warning(self, "میانبر", "یک کلید F1 تا F12 یا ترکیبی مثل Ctrl+Alt+V انتخاب کنید.")
+            return
+        if self._register_hotkey and not self._register_hotkey(hotkey):
+            QMessageBox.warning(self, "میانبر", "ویندوز این میانبر را ثبت نکرد. ترکیب دیگری انتخاب کنید.")
+            return
+
         config.update({
             "language": self.lang_combo.currentData(),
             "microphone_index": self.mic_combo.currentData(),
+            "microphone_name": self.mic_combo.currentText() if self.mic_combo.currentIndex() else "",
             "enable_persian_punctuation": self.punct_check.isChecked(),
             "enable_half_space": self.half_space_check.isChecked(),
             "persian_digits": self.digits_check.isChecked(),
+            "proxy": proxy,
             "stream_chunk_secs": self.chunk_slider.value() / 10.0,
+            "recognition_mode": self.mode_combo.currentData(),
             "auto_stop_on_silence": self.auto_stop_check.isChecked(),
             "silence_timeout": self.silence_slider.value() / 10.0,
             "hotkey": hotkey,
@@ -757,10 +802,9 @@ QPushButton#RecordHotkeyBtn:hover {{
         self.update_status_lbl.setText("در حال اتصال به GitHub...")
         self.download_update_btn.setVisible(False)
 
-        self._update_thread = UpdateCheckerThread(self)
-        self._update_thread.result_ready.connect(self._on_update_result)
-        self._update_thread.start()
+        Thread(target=lambda: self.update_checked.emit(check_for_updates()), daemon=True).start()
 
+    @Slot(object)
     def _on_update_result(self, result: UpdateResult):
         self.check_update_btn.setEnabled(True)
         self.check_update_btn.setText("بررسی بروزرسانی")
@@ -772,45 +816,11 @@ QPushButton#RecordHotkeyBtn:hover {{
             self.update_status_lbl.setText(
                 f"✨ نسخه جدید {result.latest_version} موجود است!\n\n{notes}"
             )
-            self._pending_download_url = result.download_url
-            self.download_update_btn.setVisible(bool(result.download_url))
+            self.download_update_btn.show()
         else:
             self.update_status_lbl.setText(
                 f"✓ برنامه به‌روز است (نسخه فعلی: v{__version__})"
             )
-
-    def _start_download(self):
-        if not self._pending_download_url:
-            return
-        self.download_update_btn.setEnabled(False)
-        self.check_update_btn.setEnabled(False)
-        self.update_progress.setVisible(True)
-        self.update_progress.setValue(0)
-        self.update_status_lbl.setText("در حال دانلود بروزرسانی...")
-
-        def on_progress(pct):
-            self.update_progress.setValue(pct)
-            self.update_status_lbl.setText(f"دانلود: {pct}%")
-
-        def on_done(path):
-            self.update_status_lbl.setText("✓ دانلود کامل شد. برنامه نصب می‌شود...")
-            self.update_progress.setValue(100)
-            QTimer.singleShot(1500, lambda: QMessageBox.information(
-                self, "بروزرسانی",
-                "نصب‌کننده اجرا شد. برای تکمیل نصب، برنامه فعلی را ببندید."
-            ))
-
-        def on_error(err):
-            self.update_status_lbl.setText(f"⚠ خطا در دانلود: {err}")
-            self.download_update_btn.setEnabled(True)
-            self.check_update_btn.setEnabled(True)
-
-        download_and_install_update(
-            self._pending_download_url,
-            on_progress=on_progress,
-            on_done=on_done,
-            on_error=on_error
-        )
 
     def notify_update_available(self, result: UpdateResult):
         """فراخوانی از بیرون هنگام وجود بروزرسانی جدید."""

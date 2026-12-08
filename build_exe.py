@@ -1,24 +1,24 @@
 """
-اسکریپت ساخت فایل اجرایی مستقل ویندوز ۱۱ با PyInstaller.
+اسکریپت ساخت بسته اجرایی ویندوز با PyInstaller.
 اجرا: python build_exe.py
-خروجی: dist/VoiceToText.exe
+خروجی: dist/VoiceToText/VoiceToText.exe
 """
-import os
+import argparse
 import sys
 import subprocess
-import shutil
 from pathlib import Path
 
 
 def main():
     project_root = Path(__file__).parent.resolve()
-    dist_dir = project_root / "dist"
-    build_dir = project_root / "build"
+    parser = argparse.ArgumentParser(description="Build the portable Windows application.")
+    parser.add_argument("--distpath", type=Path, default=project_root / "dist")
+    dist_dir = parser.parse_args().distpath.resolve()
     assets_dir = project_root / "assets"
     spec_file = project_root / "VoiceToText.spec"
 
     print("=" * 60)
-    print("  Voice-to-Text Windows 11 - EXE Builder v2.0")
+    print("  Voice-to-Text Windows - EXE Builder")
     print("=" * 60)
 
     # اطمینان از نصب PyInstaller
@@ -26,11 +26,13 @@ def main():
         import PyInstaller
         print(f"[OK] PyInstaller {PyInstaller.__version__} found.")
     except ImportError:
-        print("[!] Installing PyInstaller...")
-        subprocess.check_call([sys.executable, "-m", "pip", "install", "pyinstaller>=6.0"])
+        print("[ERROR] Install requirements.txt before building.")
+        sys.exit(1)
 
     # ساخت فایل .spec
-    datas = []
+    from tools.prepare_models import ROOT, prepare
+    prepare()
+    datas = [f"(r'{ROOT}', 'assets/models')"]
 
     # اضافه کردن فایل‌های speech_recognition (شامل flac-win32.exe جهت تبدیل FLAC)
     try:
@@ -41,6 +43,9 @@ def main():
         print(f"[OK] {len(sr_datas)} speech_recognition data files (including flac-win32.exe) collected.")
     except Exception as e:
         print(f"[WARNING] Could not collect speech_recognition data files: {e}")
+
+    from PyInstaller.utils.hooks import collect_dynamic_libs
+    sounddevice_libs = collect_dynamic_libs("_sounddevice_data") + collect_dynamic_libs("vosk")
 
     # اضافه کردن آیکون‌ها و دارایی‌های برنامه
     ico_file = assets_dir / "icon.ico"
@@ -57,11 +62,7 @@ def main():
 
     if fonts_path.exists():
         # اضافه کردن تمام فایل‌های فونت
-        font_files = list(fonts_path.glob("Vazirmatn-Regular.ttf")) + \
-                     list(fonts_path.glob("Vazirmatn-Medium.ttf")) + \
-                     list(fonts_path.glob("Vazirmatn-Bold.ttf")) + \
-                     list(fonts_path.glob("Vazirmatn-SemiBold.ttf")) + \
-                     list(fonts_path.glob("Vazirmatn-Light.ttf"))
+        font_files = sorted(fonts_path.glob("Vazirmatn-*.ttf"))
 
         for f in font_files:
             datas.append(f"(r'{f}', 'assets/fonts')")
@@ -69,54 +70,52 @@ def main():
     else:
         print("[WARNING] fonts directory not found — UI will fall back to Segoe UI.")
 
+    for name in ("LICENSE", "THIRD_PARTY.md"):
+        datas.append(f"(r'{project_root / name}', 'licenses')")
+    for path in sorted((project_root / "licenses").glob("*.txt")):
+        datas.append(f"(r'{path}', 'licenses')")
+    datas.append(f"(r'{fonts_path / 'OFL.txt'}', 'licenses')")
+
     datas_str = ",\n        ".join(datas)
 
     icon_spec = f"r'{ico_file}'" if ico_file.exists() else "None"
 
     spec_content = f"""# -*- mode: python ; coding: utf-8 -*-
-# VoiceToText Windows 11 — PyInstaller Spec File (Auto-generated)
-
-block_cipher = None
+# VoiceToText Windows — PyInstaller Spec File (Auto-generated)
 
 a = Analysis(
     [r'{project_root / "main.py"}'],
     pathex=[r'{project_root}'],
-    binaries=[],
+    binaries={sounddevice_libs!r},
     datas=[
     {datas_str}
     ],
     hiddenimports=[
-        'PyQt6',
-        'PyQt6.QtCore',
-        'PyQt6.QtGui',
-        'PyQt6.QtWidgets',
+        'PySide6',
+        'PySide6.QtCore',
+        'PySide6.QtGui',
+        'PySide6.QtWidgets',
         'speech_recognition',
-        'pyaudio',
-        'keyboard',
+        'sounddevice',
+        '_cffi_backend',
         'win32clipboard',
         'win32con',
         'win32api',
         'numpy',
-        'numpy.core._methods',
-        'numpy.lib.format',
         'winsound',
         'wave',
         'winreg',
-        'pynput',
-        'pynput.keyboard',
-        'pynput.mouse',
     ],
     hookspath=[],
     hooksconfig={{}},
     runtime_hooks=[],
-    excludes=['matplotlib', 'pandas', 'scipy', 'PIL', 'tk', 'tkinter', 'vosk'],
-    win_no_prefer_redirects=False,
-    win_private_assemblies=False,
-    cipher=block_cipher,
+    excludes=['PyQt6', 'matplotlib', 'pandas', 'scipy', 'PIL', 'tk', 'tkinter',
+              'google.cloud', 'openai', 'groq', 'faster_whisper', 'whisper',
+              'soundfile', 'onnxruntime'],
     noarchive=False,
 )
 
-pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+pyz = PYZ(a.pure)
 
 exe = EXE(
     pyz,
@@ -127,7 +126,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -142,10 +141,9 @@ exe = EXE(
 coll = COLLECT(
     exe,
     a.binaries,
-    a.zipfiles,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     name='VoiceToText',
 )
@@ -154,19 +152,13 @@ coll = COLLECT(
     spec_file.write_text(spec_content, encoding="utf-8")
     print(f"[OK] Spec file written: {spec_file}")
 
-    # پاکسازی build قبلی
-    if build_dir.exists():
-        shutil.rmtree(build_dir, ignore_errors=True)
-    if dist_dir.exists():
-        shutil.rmtree(dist_dir, ignore_errors=True)
-
     # اجرای PyInstaller
     print("\n[..] Building EXE — this may take 1-3 minutes...")
-    cmd = [sys.executable, "-m", "PyInstaller", "--clean", str(spec_file)]
+    cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--distpath", str(dist_dir), str(spec_file)]
     result = subprocess.run(cmd, cwd=str(project_root))
 
     if result.returncode == 0:
-        exe_path = dist_dir / "VoiceToText.exe"
+        exe_path = dist_dir / "VoiceToText" / "VoiceToText.exe"
         if exe_path.exists():
             size_mb = exe_path.stat().st_size / (1024 * 1024)
             print("")
@@ -176,7 +168,7 @@ coll = COLLECT(
             print(f"  Size: {size_mb:.1f} MB")
             print("=" * 60)
         else:
-            print("\n[ERROR] EXE not found in dist/ after build.")
+            sys.exit("[ERROR] EXE not found in dist/VoiceToText/ after build.")
     else:
         print(f"\n[ERROR] PyInstaller failed with code {result.returncode}")
         sys.exit(1)

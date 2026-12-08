@@ -4,7 +4,7 @@ ZWNJ = "\u200c"  # نیم‌فاصله (Zero Width Non-Joiner)
 
 # نقشه علائم نگارشی صوتی فارسی
 PERSIAN_PUNCTUATION_MAP = [
-    (r"\b(علامت\s+سوال|علامت\s+پرسش)\b", "؟"),
+    (r"\b(علامت\s+س[وؤ]ال|علامت\s+پرسش)\b", "؟"),
     (r"\b(علامت\s+تعجب)\b", "!"),
     (r"\b(سه\s+نقطه)\b", "..."),
     (r"\b(دو\s+نقطه)\b", ":"),
@@ -43,7 +43,22 @@ PERSIAN_INDEFINITE_RE = re.compile(r"([هة])\s+(ای|ات|اش|ام|اید|ان
 
 # ارقام
 EN_TO_FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
-FA_TO_EN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
+FA_TO_EN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
+# نگاشت تصحیح خطاهای صوتی متداول اصطلاحات فنی در مدل‌های گفتاری فارسی
+PERSIAN_TECH_CORRECTIONS = [
+    (r"\b(سوئیت|سوئیز)\s+(به|روی|بین|کردن|کن|شدن|فیلد|برنامه|ورودی|تلگرام|نوت|تبدیل)\b", r"سوئیچ \2"),
+    (r"\b(نوت\s*بوک)\b", "نوت‌بوک"),
+    (r"\b(کلیپ\s*بورد)\b", "کلیپ‌بورد"),
+]
+
+
+def correct_common_persian_mishearings(text: str) -> str:
+    """اصلاح هوشمند خطاهای شنیداری متداول اصطلاحات فنی."""
+    result = text
+    for pattern, repl in PERSIAN_TECH_CORRECTIONS:
+        result = re.sub(pattern, repl, result, flags=re.UNICODE)
+    return result
 
 
 def apply_persian_punctuation(text: str) -> str:
@@ -78,18 +93,16 @@ def apply_half_spaces(text: str) -> str:
 def fix_spacing(text: str) -> str:
     """تنظیم فواصل استاندارد اطراف علائم نگارشی."""
     # حذف فاصله قبل از نشانه‌های پایانی: . ، , ؟ ? ! : ; ) » ] }
-    text = re.sub(r"\s+([.،,؟!?:;\)»\]\}])", r"\1", text)
-    # ایجاد یک فاصله بعد از نشانه‌های پایانی در صورت وجود کلمه بعد از آن
-    text = re.sub(r"([.،,؟!?:;\)»\]\}])(?=[^\s\n.،,؟!?:;\)»\]\}])", r"\1 ", text)
+    text = re.sub(r"[ \t]+([.،,؟!?:;\)»\]\}])", r"\1", text)
     # حذف فاصله بعد از نشانه‌های بازکننده: ( « [ { "
-    text = re.sub(r"([(\«\[{\"])\s+", r"\1", text)
+    text = re.sub(r"([(\«\[{])[ \t]+", r"\1", text)
     # ایجاد فاصله قبل از نشانه‌های بازکننده
-    text = re.sub(r"([^\s\n(\«\[{\"])([(\«\[{\"])", r"\1 \2", text)
+    text = re.sub(r"([^\s\n(\«\[{])([(\«\[{])", r"\1 \2", text)
     # پاکسازی فاصله‌های متوالی
     text = re.sub(r"[ \t]+", " ", text)
     # پاکسازی فاصله‌های قبل و بعد از سطر جدید
     text = re.sub(r"[ \t]*\n[ \t]*", "\n", text)
-    return text.strip()
+    return text.strip(" \t")
 
 
 def capitalize_english(text: str) -> str:
@@ -109,7 +122,8 @@ def clean_text(
     language: str = "fa-IR",
     enable_punctuation: bool = True,
     enable_half_space: bool = True,
-    persian_digits: bool = False
+    persian_digits: bool = False,
+    capitalize: bool = True,
 ) -> str:
     """
     پردازش نهایی متن تشخیص داده شده متناسب با زبان و تنظیمات کاربر.
@@ -118,30 +132,33 @@ def clean_text(
         return ""
 
     cleaned = text.strip()
-
     is_persian = language.startswith("fa")
+    is_english = language.startswith("en")
+    if is_persian:
+        cleaned = cleaned.translate(str.maketrans("كي", "کی"))
 
     if enable_punctuation:
         if is_persian:
             cleaned = apply_persian_punctuation(cleaned)
-        else:
+        elif is_english:
             cleaned = apply_english_punctuation(cleaned)
+
+    if is_persian:
+        cleaned = correct_common_persian_mishearings(cleaned)
 
     if is_persian and enable_half_space:
         cleaned = apply_half_spaces(cleaned)
 
     cleaned = fix_spacing(cleaned)
 
-    if not is_persian:
+    if is_english and capitalize:
         cleaned = capitalize_english(cleaned)
 
     if is_persian and persian_digits:
         # تبدیل اعداد لاتین به فارسی
-        cleaned = cleaned.translate(EN_TO_FA_DIGITS)
+        cleaned = cleaned.translate(FA_TO_EN_DIGITS).translate(EN_TO_FA_DIGITS)
     elif is_persian and not persian_digits:
         # گوگل برای فارسی ارقام عربی-هندی برمی‌گرداند — آن‌ها را به لاتین تبدیل کن
-        cleaned = cleaned.translate(FA_TO_EN_DIGITS)
-    elif not is_persian:
         cleaned = cleaned.translate(FA_TO_EN_DIGITS)
 
     return cleaned

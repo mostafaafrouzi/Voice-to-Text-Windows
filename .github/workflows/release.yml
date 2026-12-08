@@ -42,8 +42,14 @@ jobs:
       - name: 📦 Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pyinstaller>=6.0
-          pip install -r requirements.txt
+          python -m pip install -r requirements.txt "pytest>=8,<10"
+
+      # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+      # ۳.۱. اجرای تست‌های خودکار کیفیت
+      # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+      - name: 🧪 Run Automated Tests
+        run: |
+          python -m pytest tests
 
       # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
       # ۴. دانلود فونت Vazirmatn
@@ -76,43 +82,31 @@ jobs:
       - name: 🏷 Update version in code
         shell: python
         run: |
-          import re, os
-          tag = os.environ.get("INPUT_TAG") or os.environ.get("GITHUB_REF_NAME", "").lstrip("v")
-          if not re.match(r'^\d+\.\d+', tag):
-              tag = "2.0.0"
-          path = "app/version.py"
-          content = open(path, encoding="utf-8").read()
-          content = re.sub(r'__version__ = "[^"]+"', f'__version__ = "{tag}"', content)
-          open(path, "w", encoding="utf-8").write(content)
-          print(f"Version set to: {tag}")
+          import os, re
+          from pathlib import Path
+          tag = os.environ.get("REF_TAG") or os.environ.get("INPUT_TAG")
+          if tag:
+              version = tag.removeprefix("v")
+              if not re.fullmatch(r"\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?", version):
+                  raise SystemExit(f"Invalid release version: {tag!r}")
+              path = Path("app/version.py")
+              content = re.sub(r'__version__ = "[^"]+"', f'__version__ = "{version}"',
+                               path.read_text(encoding="utf-8"))
+              path.write_text(content, encoding="utf-8")
+              prerelease = bool(re.search(r"(?:a|b|rc)\d+$", version))
+              with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as stream:
+                  stream.write(f"VTT_PRERELEASE={str(prerelease).lower()}\n")
         env:
-          GITHUB_REF_NAME: ${{ github.ref_name }}
+          REF_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           INPUT_TAG: ${{ github.event.inputs.tag }}
 
       # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
       # ۶. ساخت EXE با PyInstaller
       # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-      - name: 🏗 Build standalone EXE
-        run: python build_exe.py
+      - name: 📦 Build Windows Installer (Inno Setup)
+        run: python build_installer.py
         env:
           PYTHONIOENCODING: utf-8
-
-      # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-      # ۷. ساخت Windows Installer با Inno Setup
-      # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-      - name: 📦 Build Windows Installer (Inno Setup)
-        run: |
-          $inputTag = "${{ github.event.inputs.tag }}"
-          $refName = "${{ github.ref_name }}"
-          $raw = if ($inputTag) { $inputTag } else { $refName }
-          $version = $raw.TrimStart("v")
-          if ($version -notmatch '^\d+\.\d+') { $version = "2.0.0" }
-          $issFile = "installer\setup.iss"
-          $content = Get-Content $issFile -Raw
-          $content = $content -replace '#define AppVersion "[^"]+"', "#define AppVersion `"$version`""
-          Set-Content $issFile $content
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" $issFile
-          Get-ChildItem dist\*.exe | Select Name, @{N="Size(MB)";E={[math]::Round($_.Length/1MB,1)}}
 
       # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
       # ۸. ساخت فایل فشرده قابل حمل (Portable)
@@ -139,13 +133,13 @@ jobs:
       # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
       - name: 🎉 Create GitHub Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         with:
-          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: "Voice-to-Text Windows ${{ github.event.inputs.tag || github.ref_name }}"
+          tag_name: ${{ github.ref_name }}
+          name: "Voice-to-Text Windows ${{ github.ref_name }}"
           generate_release_notes: true
           draft: false
-          prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, 'rc') }}
+          prerelease: ${{ env.VTT_PRERELEASE == 'true' }}
           files: |
             dist/VoiceToText-Portable.zip
             dist/VoiceToText-Setup-*.exe
@@ -154,12 +148,12 @@ jobs:
 
             | فایل | توضیح |
             |------|-------|
-            | `VoiceToText-Setup-${{ github.ref_name }}.exe` | **نصب‌کننده ویندوز (توصیه‌شده)** — نصب کامل با آیکون و منوی Start (بدون خطای آنتی‌ویروس) |
+            | `VoiceToText-Setup-${{ github.ref_name }}.exe` | نصب‌کننده ویندوز با میانبر منوی Start |
             | `VoiceToText-Portable.zip` | فایل فشرده بدون نیاز به نصب — پس از استخراج `VoiceToText.exe` را اجرا کنید |
 
             ## سیستم‌مورد نیاز
-            - ویندوز ۱۰ یا ۱۱ (۶۴ بیتی)
-            - اینترنت (برای تشخیص گفتار از Google Speech API)
+            - ویندوز ۱۰ نسخه 1809 یا جدیدتر، یا ویندوز ۱۱ (x64)
+            - اینترنت برای حالت‌های آنلاین؛ تشخیص زندهٔ فارسی و انگلیسی روی دستگاه انجام می‌شود
             - میکروفون
 
             ---

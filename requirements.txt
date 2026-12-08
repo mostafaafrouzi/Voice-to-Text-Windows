@@ -1,19 +1,20 @@
-# رابط کاربری مدرن ویندوز ۱۱
-PyQt6>=6.5.0
+# Qt branch supporting Windows 10 1809+ (x64)
+PySide6-Essentials>=6.10,<6.11
 
 # موتور تشخیص گفتار ابری
-SpeechRecognition>=3.10.0
+SpeechRecognition>=3.13,<3.19
 
 # ضبط و پردازش بلادرنگ صدا
-PyAudio>=0.2.13
+sounddevice>=0.5,<0.6
 numpy>=1.24.0
 
-# مدیریت کلیدهای میانبر سراسری و سیستم‌تری
-keyboard>=0.13.5
+# دسترسی به کلیپ‌بورد و API ویندوز
 pywin32>=306
 
 # ساخت فایل اجرایی مستقل (اختیاری)
-pyinstaller>=6.0.0
+pyinstaller>=6.16,<7
 
 # مقایسه نسخه‌ها برای بروزرسانی خودکار
 packaging>=23.0.0
+
+vosk==0.3.45

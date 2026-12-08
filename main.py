@@ -1,5 +1,6 @@
 import sys
 import ctypes
+from ctypes import wintypes
 
 # تضمین انکودینگ UTF-8 برای ترمینال و دیباگر ویندوز
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
@@ -13,13 +14,15 @@ if sys.stderr and hasattr(sys.stderr, "reconfigure"):
     except Exception:
         pass
 
-from PyQt6.QtWidgets import QApplication, QMessageBox
-from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QFont
+from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont
 
 from app.config import config
 from app.version import __version__, __app_name__
-from app.core.engine import StreamingSpeechEngine as SpeechEngine
+from app.core.engine import SpeechEngine, SpeechState
+from app.core.injector import copy_to_clipboard
+from app.core.audio_meter import get_input_devices
 from app.core.hotkey import HotkeyManager
 from app.core.updater import check_updates_background, UpdateResult
 from app.ui.fonts import load_fonts, FONT_FAMILY
@@ -27,20 +30,19 @@ from app.ui.pill_widget import FloatingPillWidget
 from app.ui.settings_win import SettingsDialog
 from app.ui.tray_icon import SystemTrayManager
 from app.ui.theme import create_app_icon
-from app.ui.theme_manager import resolve_theme, is_windows_dark_mode, get_colors
+from app.ui.theme_manager import resolve_theme, get_colors
 
-MUTEX_NAME = r"Global\VoiceToTextWindows_SingleInstance_v2"
+MUTEX_NAME = r"Local\VoiceToTextWindows_SingleInstance_v2"
 _mutex_handle = None
 
 
 def ensure_single_instance() -> bool:
     global _mutex_handle
-    k32 = ctypes.windll.kernel32
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
+    k32.CreateMutexW.restype = wintypes.HANDLE
     _mutex_handle = k32.CreateMutexW(None, False, MUTEX_NAME)
-    last_err = k32.GetLastError()
-    if last_err in (183, 5):  # ERROR_ALREADY_EXISTS or ERROR_ACCESS_DENIED
-        return False
-    return True
+    return bool(_mutex_handle) and ctypes.get_last_error() != 183
 
 
 def apply_global_theme(app: QApplication):
@@ -50,7 +52,7 @@ def apply_global_theme(app: QApplication):
     colors = get_colors(resolved)
 
     # تنظیم palette برای سازگاری بهتر
-    from PyQt6.QtGui import QPalette, QColor
+    from PySide6.QtGui import QPalette, QColor
     palette = QPalette()
     palette.setColor(QPalette.ColorRole.Window, QColor(colors["bg"]))
     palette.setColor(QPalette.ColorRole.WindowText, QColor(colors["text_primary"]))
@@ -71,6 +73,7 @@ def main():
         pass
 
     if not ensure_single_instance():
+        print("[VoiceToText] یک نسخه دیگر از برنامه در حال اجراست.")
         sys.exit(0)
 
     app = QApplication(sys.argv)
@@ -91,6 +94,7 @@ def main():
     # ویجت شناور
     pill = FloatingPillWidget(engine)
     pill.show()
+    pill.raise_()
 
     # سیستم‌تری با آیکون استاندارد
     tray = SystemTrayManager()
@@ -104,16 +108,11 @@ def main():
 
     def open_settings():
         if settings_dialog_ref[0] is None:
-            dlg = SettingsDialog()
+            dlg = SettingsDialog(register_hotkey=hotkey_mgr.register)
             settings_dialog_ref[0] = dlg
 
             def on_saved():
-                # به‌روزرسانی کلید میانبر
-                new_hotkey = config.get("hotkey", "ctrl+alt+v")
-                hotkey_mgr.register(new_hotkey)
-                # به‌روزرسانی زبان در pill
-                cur_lang = config.get("language", "fa-IR")
-                pill.lang_btn.setText("FA" if cur_lang.startswith("fa") else "EN")
+                pill.refresh_language()
                 # اعمال تم جدید
                 apply_global_theme(app)
                 pill.update_theme()
@@ -128,17 +127,69 @@ def main():
 
     # کلید میانبر سراسری
     hotkey_mgr = HotkeyManager(on_triggered_callback=lambda: pill.bridge.hotkey_triggered.emit())
-    hotkey_mgr.start()
+    app.installNativeEventFilter(hotkey_mgr)
+    hotkey_registered = hotkey_mgr.start()
+
+    # پیام راهنمای کنسول و اعلان سیستم
+    cur_hotkey = config.get("hotkey", "ctrl+alt+v").upper()
+    print("=" * 60)
+    print(f"  Voice-to-Text Windows v{__version__} با موفقیت اجرا شد!")
+    print(f"  ویجت شناور در پایین صفحه دسکتاپ ظاهر شد.")
+    print(f"  کلید میانبر شروع/توقف: {cur_hotkey}")
+    print(f"  آیکون برنامه در کنار ساعت (System Tray) مقیم است.")
+
+    mics = get_input_devices()
+    if not mics:
+        print("  [هشدار] هیچ میکروفونی متصل نیست! لطفاً میکروفون یا هدفون وصل کنید.")
+        tray.showMessage(
+            "هشدار میکروفون",
+            "هیچ میکروفونی متصل نیست! لطفاً میکروفون یا هدفون خود را وصل کنید.",
+            tray.MessageIcon.Warning,
+            6000
+        )
+    elif hotkey_registered:
+        tray.showMessage(
+            "Voice-to-Text Windows",
+            f"برنامه آماده است! کلید میانبر: {cur_hotkey}\nویجت در پایین صفحه فعال است.",
+            tray.MessageIcon.Information,
+            4000
+        )
+    else:
+        tray.showMessage("میانبر ثبت نشد", "میانبر دیگری در تنظیمات انتخاب کنید.")
+    print("=" * 60)
 
     # اتصال سیگنال‌ها
     tray.toggle_listening_requested.connect(pill._on_hotkey_triggered)
-    tray.toggle_language_requested.connect(lambda: pill._on_toggle_language())
+    def select_language(code):
+        config.set("language", code)
+        pill.refresh_language()
+        tray.refresh_menu()
+
+    def show_state(state, message):
+        active = state in (SpeechState.LISTENING, SpeechState.TRANSCRIBING)
+        tray.cancel_action.setEnabled(active)
+        tray.toggle_action.setEnabled(state != SpeechState.TRANSCRIBING)
+        if state == SpeechState.ERROR:
+            tray.showMessage("تایپ صوتی", message, tray.MessageIcon.Warning)
+
+    def copy_latest():
+        if not copy_to_clipboard(engine.latest_text):
+            tray.showMessage("کلیپ‌بورد", "متن کپی نشد. دوباره تلاش کنید.")
+
+    engine.on_result = lambda raw, cleaned: pill.bridge.text_ready.emit()
+    pill.bridge.text_ready.connect(lambda: tray.copy_action.setEnabled(True), Qt.ConnectionType.QueuedConnection)
+    pill.bridge.state_changed.connect(show_state, Qt.ConnectionType.QueuedConnection)
+    pill.language_changed.connect(tray.refresh_menu)
+    tray.language_selected.connect(select_language)
+    tray.copy_requested.connect(copy_latest)
+    tray.cancel_requested.connect(engine.cancel)
+    tray.show_widget_requested.connect(pill.show)
     tray.open_settings_requested.connect(open_settings)
     pill.open_settings_requested.connect(open_settings)
 
     def quit_app():
         hotkey_mgr.unregister()
-        engine.cancel()
+        engine.close()
         tray.hide()
         pill.close()
         app.quit()
@@ -159,13 +210,15 @@ def main():
             if settings_dialog_ref[0]:
                 settings_dialog_ref[0].notify_update_available(result)
 
+        pill.bridge.update_available.connect(on_update_found, Qt.ConnectionType.QueuedConnection)
         check_updates_background(
-            on_update_available=on_update_found,
+            on_update_available=pill.bridge.update_available.emit,
             delay_seconds=8.0
         )
 
     exit_code = app.exec()
     hotkey_mgr.unregister()
+    engine.close()
     sys.exit(exit_code)
 
 

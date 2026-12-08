@@ -1,309 +1,180 @@
 import io
-import math
 import threading
-import time
 import wave
+from collections import deque
+
 import numpy as np
-import pyaudio
-from ..config import config
-from .injector import update_target_window
 
 SAMPLE_RATE = 16000
 CHANNELS = 1
-FORMAT = pyaudio.paInt16
-
-# اندازه پنجره نمونه‌برداری بلادرنگ — 1024 نمونه معادل 64 میلی‌ثانیه برای ویژوالایزر نرم
-WINDOW_SAMPLES = 1024
+FRAME_SECONDS = 0.032
 
 
 def get_input_devices() -> list[dict]:
-    p = pyaudio.PyAudio()
-    devices = []
-    seen = set()
+    """List inputs in the same PortAudio device namespace used by the recorder."""
     try:
-        default_index = None
-        try:
-            default_device = p.get_default_input_device_info()
-            default_index = default_device.get("index")
-        except Exception:
-            pass
+        import sounddevice as sd
 
-        for i in range(p.get_device_count()):
-            try:
-                info = p.get_device_info_by_index(i)
-                if info.get("maxInputChannels", 0) > 0:
-                    name = info.get("name", f"Mic {i}")
-                    if name not in seen:
-                        devices.append({
-                            "index": i,
-                            "name": name,
-                            "is_default": (i == default_index)
-                        })
-                        seen.add(name)
-            except Exception:
-                pass
-    finally:
-        p.terminate()
-    return devices
+        default_input = sd.default.device[0]
+        host_apis = sd.query_hostapis()
+        return [
+            {
+                "index": index,
+                "name": f"{device['name']} ({host_apis[device['hostapi']]['name']})",
+                "is_default": index == default_input,
+            }
+            for index, device in enumerate(sd.query_devices())
+            if device["max_input_channels"]
+        ]
+    except (ImportError, OSError, ValueError):
+        return []
+
+
+class RecorderError(Exception):
+    pass
 
 
 class StreamingAudioRecorder:
-    """
-    ضبط‌کننده بلادرنگ صوتی هوشمند مبتنی بر تفکیک عبارات طبیعی گفتار (Natural Phrase VAD).
-    دقیقاً مانند کیبورد گوگل در اندروید، گفتار کاربر را در پایان هر عبارت یا مکث طبیعی
-    تفکیک کرده و بدون بریدن کلمات در میانه صحبت، با دقت ۱۰۰٪ برای تبدیل و تایپ ارسال می‌کند.
-    """
+    """Capture bounded phrases and flush the final phrase before reporting completion."""
 
-    def __init__(
-        self,
-        on_level_callback=None,
-        on_chunk_ready=None,
-        on_silence_detected=None
-    ):
-        self.on_level_callback = on_level_callback
-        self.on_chunk_ready = on_chunk_ready
-        self.on_silence_detected = on_silence_detected
+    def __init__(self, on_level, on_phrase_start, on_chunk, on_finished):
+        self._on_level = on_level
+        self._on_phrase_start = on_phrase_start
+        self._on_chunk = on_chunk
+        self._on_finished = on_finished
+        self._stop = threading.Event()
+        self._cancel = threading.Event()
 
-        self._is_recording = False
-        self._thread = None
-        self._p = None
-        self._stream = None
-        self._lock = threading.Lock()
+    def start(self, device_index, device_name, silence_timeout, auto_stop, chunk_seconds, complete):
+        threading.Thread(
+            target=self._record_loop,
+            args=(device_index, device_name, silence_timeout, auto_stop, chunk_seconds, complete),
+            daemon=True,
+            name="AudioRecorder",
+        ).start()
 
-    @property
-    def is_recording(self) -> bool:
-        return self._is_recording
+    def stop(self, *, discard=False):
+        if discard:
+            self._cancel.set()
+        self._stop.set()
 
-    def start(self, device_index: int | None = None):
-        with self._lock:
-            if self._is_recording:
-                return
-            self._is_recording = True
-            self._thread = threading.Thread(
-                target=self._record_loop,
-                args=(device_index,),
-                daemon=True
-            )
-            self._thread.start()
+    @staticmethod
+    def _open_stream(device_index):
+        import sounddevice as sd
 
-    def stop(self):
-        with self._lock:
-            self._is_recording = False
-        if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=1.5)
+        device = sd.query_devices(device_index, "input")
+        rate = int(device["default_samplerate"])
+        for channels in dict.fromkeys((1, device["max_input_channels"])):
+            try:
+                return sd.RawInputStream(
+                    device=device_index,
+                    samplerate=rate,
+                    blocksize=0,
+                    channels=channels,
+                    dtype="int16",
+                )
+            except sd.PortAudioError:
+                if channels == device["max_input_channels"]:
+                    raise
 
-    def _record_loop(self, device_index: int | None):
-        self._p = pyaudio.PyAudio()
-
-        # خواندن تنظیمات کاربر
-        # سکوت پایانی برای توقف خودکار: حداقل ۱.۰ ثانیه تا کاربر زمان کافی برای تنفس داشته باشد
-        silence_timeout = max(1.0, float(config.get("silence_timeout", 1.2)))
-        auto_stop = bool(config.get("auto_stop_on_silence", True))
-        base_threshold = float(config.get("energy_threshold", 240.0))
-
-        stream_kwargs = {
-            "format": FORMAT,
-            "channels": CHANNELS,
-            "rate": SAMPLE_RATE,
-            "input": True,
-            "frames_per_buffer": WINDOW_SAMPLES,
-        }
-        if device_index is not None and device_index >= 0:
-            stream_kwargs["input_device_index"] = device_index
-
+    def _record_loop(self, device_index, device_name, silence_timeout, auto_stop, chunk_seconds, complete):
+        error = ""
         try:
-            self._stream = self._p.open(**stream_kwargs)
-            print(f"[StreamingRecorder] Stream opened: rate={SAMPLE_RATE}, device={device_index}, silence_timeout={silence_timeout}, auto_stop={auto_stop}")
-        except Exception as e:
-            print(f"[StreamingRecorder] Cannot open stream: {e}")
-            self._is_recording = False
-            self._p.terminate()
-            return
-
-        # بافرهای صدا
-        chunk_frames: list[bytes] = []
-        pre_buffer: list[bytes] = []
-        PRE_BUF_MAX = 5  # نگهداری حدود ۳۲۰ میلی‌ثانیه قبل از شروع صحبت برای حفظ صامت آغازین
-
-        ambient_rms = 120.0
-        alpha = 0.94  # ضریب فیلتر نویز زمینه
-
-        speech_active = False
-        has_spoken = False
-        speech_start_time = 0.0
-        last_voice_time = time.time()
-
-        # پارامترهای تفکیک عبارات طبیعی
-        # مکث طبیعی بین عبارات ۳۸۰ میلی‌ثانیه است
-        pause_threshold = 0.38
-        min_speech_duration = 0.65  # حداقل طول یک عبارت معتبر
-
-        _debug_frame_count = 0
-
-        try:
-            while self._is_recording:
-                try:
-                    data = self._stream.read(WINDOW_SAMPLES, exception_on_overflow=False)
-                except Exception:
-                    time.sleep(0.01)
-                    continue
-
-                if not data:
-                    continue
-
-                # محاسبه RMS فریم
-                samples = np.frombuffer(data, dtype=np.int16)
-                if len(samples) > 0:
-                    rms = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))
-                else:
-                    rms = 0.0
-
-                now = time.time()
-                _debug_frame_count += 1
-
-                # به‌روزرسانی نویز زمینه فقط در زمان سکوت
-                if not speech_active:
-                    ambient_rms = alpha * ambient_rms + (1.0 - alpha) * rms
-
-                # آستانه تشخیص صدای گفتار
-                dynamic_threshold = max(base_threshold, ambient_rms * 1.6)
-                is_voice = (rms > dynamic_threshold)
-
-                # ارسال سطح صدا به ویژوالایزر امواج
-                norm_level = min(1.0, max(0.0, (rms - ambient_rms) / 1400.0))
-                if self.on_level_callback:
-                    try:
-                        self.on_level_callback(norm_level)
-                    except Exception:
-                        pass
-
-                if is_voice:
-                    has_spoken = True
-                    if not speech_active:
-                        speech_active = True
-                        speech_start_time = now
-                        print(f"[VAD] >>> Speech STARTED at frame {_debug_frame_count}, rms={rms:.0f}")
-                        try:
-                            update_target_window()
-                        except Exception:
-                            pass
-                        # افزودن بافر پیش از شروع صحبت
-                        chunk_frames.extend(pre_buffer)
-                        pre_buffer.clear()
-
-                    last_voice_time = now
-                    chunk_frames.append(data)
-                else:
-                    if not speech_active:
-                        pre_buffer.append(data)
-                        if len(pre_buffer) > PRE_BUF_MAX:
-                            pre_buffer.pop(0)
-                    else:
-                        chunk_frames.append(data)
-
-                # --- بررسی شرایط ارسال عبارت صوتی برای تبدیل و تایپ همزمان ---
-                if speech_active and chunk_frames:
-                    silence_duration = now - last_voice_time
-                    phrase_duration = now - speech_start_time
-
-                    # شرط الف: مکث طبیعی بین عبارات رخ داده است (کلمات به هیچ وجه در میانه بریده نمی‌شوند)
-                    natural_pause_ready = (
-                        silence_duration >= pause_threshold and
-                        phrase_duration >= min_speech_duration
-                    )
-
-                    # شرط ب: صحبت طولانی پیوسته (بیش از ۴.۵ ثانیه با وجود افت صدا یا حداکثر ۶.۵ ثانیه)
-                    long_phrase_ready = (
-                        phrase_duration >= 4.5 and
-                        silence_duration >= 0.20
-                    ) or (phrase_duration >= 6.5)
-
-                    if natural_pause_ready or long_phrase_ready:
-                        frames_to_send = list(chunk_frames)
-                        chunk_frames.clear()
-                        speech_active = False
-
-                        try:
-                            update_target_window()
-                        except Exception:
-                            pass
-
-                        wav_bytes = self._build_wav(frames_to_send)
-                        print(f"[VAD] >>> Phrase chunk ready ({phrase_duration:.1f}s, pause={silence_duration:.2f}s): {len(wav_bytes)} bytes")
-                        if wav_bytes and self.on_chunk_ready:
-                            try:
-                                self.on_chunk_ready(wav_bytes)
-                            except Exception as e:
-                                print(f"[StreamingRecorder] on_chunk_ready error: {e}")
-
-                # --- بررسی سکوت طولانی برای توقف خودکار ---
-                if auto_stop and not speech_active:
-                    total_silence = now - last_voice_time
-                    if not has_spoken and total_silence >= 8.0:
-                        # اگر پس از شروع ۸ ثانیه اصلاً صحبتی نشد
-                        if self.on_silence_detected:
-                            try:
-                                self.on_silence_detected()
-                            except Exception:
-                                pass
-                        break
-                    elif has_spoken and total_silence >= silence_timeout:
-                        # کاربر صحبت کرده بود و حالا سکوت کامل رخ داده است
-                        if chunk_frames and len(chunk_frames) >= 3:
-                            frames_to_send = list(chunk_frames)
-                            chunk_frames.clear()
-                            wav_bytes = self._build_wav(frames_to_send)
-                            if wav_bytes and self.on_chunk_ready:
-                                try:
-                                    self.on_chunk_ready(wav_bytes)
-                                except Exception:
-                                    pass
-
-                        if self.on_silence_detected:
-                            try:
-                                self.on_silence_detected()
-                            except Exception:
-                                pass
-                        break
-
-            # اگر هنگام متوقف شدن دستی بافری باقی مانده بود، حتماً ارسال شود تا کلمه‌ای جا نماند
-            if chunk_frames and len(chunk_frames) >= 3:
-                wav_bytes = self._build_wav(chunk_frames)
-                if wav_bytes and self.on_chunk_ready:
-                    try:
-                        self.on_chunk_ready(wav_bytes)
-                    except Exception:
-                        pass
-
+            if not self._stop.is_set():
+                if device_name:
+                    matching = [item["index"] for item in get_input_devices() if item["name"] == device_name]
+                    if device_index not in matching:
+                        if len(matching) != 1:
+                            error = "میکروفون انتخاب‌شده در دسترس نیست"
+                            return
+                        device_index = matching[0]
+                with self._open_stream(device_index) as stream:
+                    self._capture(stream, silence_timeout, auto_stop, chunk_seconds, complete)
+        except RecorderError as exc:
+            error = str(exc)
+        except Exception:
+            error = "ورودی صدا قطع شد یا در دسترس نیست"
         finally:
-            try:
-                if self._stream:
-                    self._stream.stop_stream()
-                    self._stream.close()
-            except Exception:
-                pass
-            try:
-                if self._p:
-                    self._p.terminate()
-            except Exception:
-                pass
+            self._on_level(0.0)
+            self._on_finished(error)
 
-        if self.on_level_callback:
-            try:
-                self.on_level_callback(0.0)
-            except Exception:
-                pass
+    def _capture(self, stream, silence_timeout, auto_stop, chunk_seconds, complete=False):
+        rate = int(stream.samplerate)
+        blocksize = round(rate * FRAME_SECONDS)
+        pre_roll = deque(maxlen=10)
+        phrase = []
+        target = None
+        voice_frames = 0
+        quiet_frames = 0
+        has_spoken = False
+        noise = 18.0
+        pause_frames = round(0.42 / FRAME_SECONDS)
+        short_pause_frames = round(0.22 / FRAME_SECONDS)
+        preferred_frames = round(chunk_seconds / FRAME_SECONDS)
+        max_frames = round((45.0 if complete else max(7.0, chunk_seconds + 1.0)) / FRAME_SECONDS)
+        continuation = False
 
-    def _build_wav(self, frames: list[bytes]) -> bytes:
+        def emit_phrase():
+            if voice_frames >= (1 if continuation else 3) and not self._cancel.is_set():
+                self._on_chunk(self._build_wav(phrase, rate), target)
+
+        while not self._stop.is_set():
+            data, _ = stream.read(blocksize)
+            samples = np.frombuffer(data, dtype="<i2")
+            if samples.size == 0:
+                raise OSError("The input stream returned no audio.")
+            if stream.channels > 1:
+                samples = samples.reshape(-1, stream.channels).mean(axis=1).astype("<i2")
+            clean = samples.astype(np.float32)
+            clean -= clean.mean()
+            rms = float(np.sqrt(np.mean(clean ** 2)))
+            threshold = max(22, noise * 1.8 + 14)
+            voiced = rms > (threshold * 0.72 if phrase and quiet_frames < pause_frames else threshold)
+            self._on_level(min(1.0, max(0.0, (rms - noise) / 1500)))
+            frame = samples.tobytes()
+
+            if voiced:
+                if not phrase and not continuation:
+                    target = self._on_phrase_start()
+                    phrase.extend(pre_roll)
+                    pre_roll.clear()
+                voice_frames += 1
+                quiet_frames = 0
+                has_spoken |= voice_frames >= 3
+            else:
+                quiet_frames += 1
+                if not phrase or quiet_frames >= pause_frames:
+                    noise = 0.98 * noise + 0.02 * rms
+
+            if phrase or voiced or continuation:
+                phrase.append(frame)
+                if complete and len(phrase) >= max_frames:
+                    break
+                pause = short_pause_frames if len(phrase) >= preferred_frames else pause_frames
+                reached_limit = len(phrase) >= max_frames
+                if not complete and (quiet_frames >= pause or reached_limit):
+                    emit_phrase()
+                    continuation = reached_limit and quiet_frames < short_pause_frames
+                    if not continuation and quiet_frames:
+                        pre_roll.extend(phrase[-min(quiet_frames, pre_roll.maxlen):])
+                    phrase.clear()
+                    voice_frames = 0
+            else:
+                pre_roll.append(frame)
+
+            if auto_stop and quiet_frames * FRAME_SECONDS >= (silence_timeout if has_spoken else 8.0):
+                break
+
+        if complete and quiet_frames > 6:
+            del phrase[-(quiet_frames - 6):]
+        emit_phrase()
+
+    @staticmethod
+    def _build_wav(frames, rate=SAMPLE_RATE):
         if not frames:
             return b""
-        buf = io.BytesIO()
-        with wave.open(buf, "wb") as wf:
-            wf.setnchannels(CHANNELS)
-            wf.setsampwidth(2)
-            wf.setframerate(SAMPLE_RATE)
-            wf.writeframes(b"".join(frames))
-        return buf.getvalue()
-
-
-AudioRecorder = StreamingAudioRecorder
+        with io.BytesIO() as buffer:
+            with wave.open(buffer, "wb") as wav:
+                wav.setparams((CHANNELS, 2, rate, 0, "NONE", "not compressed"))
+                wav.writeframes(b"".join(frames))
+            return buffer.getvalue()

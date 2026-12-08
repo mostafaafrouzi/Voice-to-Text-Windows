@@ -52,6 +52,19 @@ class TestTextCleaner(unittest.TestCase):
         res = clean_text("سال 1402 بود", language="fa-IR", persian_digits=True)
         self.assertEqual(res, "سال ۱۴۰۲ بود")
 
+    def test_persian_tech_corrections(self):
+        res = clean_text("تست سوئیت به فیلد ورودی تلگرام", language="fa-IR")
+        self.assertIn("سوئیچ", res)
+        res2 = clean_text("برنامه نوت بوک", language="fa-IR")
+        self.assertEqual(res2, "برنامه نوت‌بوک")
+
+    def test_single_line_command_survives_segment_boundary(self):
+        self.assertEqual(clean_text("خط جدید", language="fa-IR"), "\n")
+
+    def test_version_number_and_non_english_text_are_preserved(self):
+        self.assertEqual(clean_text("la version 3.5 period", language="fr-FR"), "la version 3.5 period")
+        self.assertEqual(clean_text("كتاب ١٢٣", persian_digits=True), "کتاب ۱۲۳")
+
 
 if __name__ == "__main__":
     unittest.main()

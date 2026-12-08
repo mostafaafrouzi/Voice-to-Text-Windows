@@ -1,8 +1,9 @@
 """
 اسکریپت ساخت فایل نصاب ویندوز با Inno Setup (محلی).
 اجرا: python build_installer.py
-خروجی: dist/VoiceToText-Setup-v2.0.0.exe
+خروجی: dist/VoiceToText-Setup-vX.Y.Z.exe
 """
+import argparse
 import os
 import sys
 import shutil
@@ -33,23 +34,21 @@ def find_iscc() -> str | None:
 
 def main():
     project_root = Path(__file__).parent.resolve()
-    dist_dir = project_root / "dist"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--distpath", type=Path, default=project_root / "dist")
+    dist_dir = parser.parse_args().distpath.resolve()
     iss_file = project_root / "installer" / "setup.iss"
-    exe_path = dist_dir / "VoiceToText.exe"
+    exe_path = dist_dir / "VoiceToText" / "VoiceToText.exe"
 
     print("=" * 60)
     print(f"  Voice-to-Text Windows - Installer Builder v{__version__}")
     print("=" * 60)
 
     # ۱. بررسی یا ساخت فایل EXE
-    if not exe_path.exists():
-        print("[!] dist/VoiceToText.exe not found. Building EXE first...")
-        ret = subprocess.run([sys.executable, "build_exe.py"], cwd=str(project_root))
-        if ret.returncode != 0 or not exe_path.exists():
-            print("[ERROR] Failed to build VoiceToText.exe")
-            sys.exit(1)
-    else:
-        print(f"[OK] Found executable: {exe_path} ({exe_path.stat().st_size / (1024*1024):.1f} MB)")
+    subprocess.run([sys.executable, "build_exe.py", "--distpath", str(dist_dir)],
+                   cwd=project_root, check=True)
+    if not exe_path.is_file():
+        sys.exit("Portable build missing")
 
     # ۲. پیدا کردن کامپایلر Inno Setup
     iscc = find_iscc()
@@ -57,13 +56,13 @@ def main():
         print("\n[WARNING] Inno Setup compiler (ISCC.exe) was not found on this machine.")
         print("  - To build installer locally, please install Inno Setup 6: https://jrsoftware.org/isdl.php")
         print("  - Note: GitHub Actions automatically builds both EXE and Setup Installer in the cloud on tag release.")
-        return
+        sys.exit(1)
 
     print(f"[OK] Inno Setup compiler found: {iscc}")
 
     # ۳. کامپایل اسکریپت setup.iss
     print("\n[..] Compiling Windows Installer with Inno Setup...")
-    cmd = [iscc, f"/DAppVersion={__version__}", str(iss_file)]
+    cmd = [iscc, f"/DAppVersion={__version__}", f"/DPortableSource={exe_path.parent}", f"/O{dist_dir}", str(iss_file)]
     ret = subprocess.run(cmd, cwd=str(project_root))
 
     if ret.returncode == 0:

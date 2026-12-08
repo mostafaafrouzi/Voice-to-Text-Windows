@@ -1,82 +1,100 @@
-import unittest
-from unittest.mock import patch, MagicMock
-from app.core.injector import (
-    _get_clipboard_text, _set_clipboard_text,
-    _is_desktop_or_taskbar, update_target_window, _focus_target_window
-)
-import app.core.injector as inj_mod
+from unittest.mock import MagicMock, patch
+
+import app.core.injector as injector
+
+TARGET = (101, 12, 104)
 
 
-class TestInjector(unittest.TestCase):
-    def test_clipboard_backup_and_restore(self):
-        original = "متن تستی قبلی کاربر"
-        _set_clipboard_text(original)
-        self.assertEqual(_get_clipboard_text(), original)
-
-        new_text = "متن جدید تایپ صوتی"
-        _set_clipboard_text(new_text)
-        self.assertEqual(_get_clipboard_text(), new_text)
-
-        _set_clipboard_text(original)
-        self.assertEqual(_get_clipboard_text(), original)
-
-    def test_desktop_filter(self):
-        self.assertTrue(_is_desktop_or_taskbar(0))
-
-    def test_update_target_window_ignores_our_process(self):
-        # تست اینکه پنجره‌های متعلق به خود برنامه، پنجره هدف را خراب نمی‌کنند
-        with patch.object(inj_mod.user32, "GetForegroundWindow", return_value=1111), \
-             patch.object(inj_mod.user32, "IsWindow", return_value=True), \
-             patch.object(inj_mod.kernel32, "GetCurrentProcessId", return_value=9999), \
-             patch("app.core.injector._is_desktop_or_taskbar", return_value=False):
-
-            # شبیه‌سازی پنجره خارجی (مثلاً نوت‌پد با PID=5555)
-            def mock_get_pid_notepad(hwnd, byref_pid):
-                byref_pid._obj.value = 5555
-                return 1
-
-            with patch.object(inj_mod.user32, "GetWindowThreadProcessId", side_effect=mock_get_pid_notepad):
-                target = update_target_window()
-                self.assertEqual(target, 1111)
-
-            # حالا فوکوس به ویجت خود برنامه تغییر می‌کند (PID=9999)
-            def mock_get_pid_our_app(hwnd, byref_pid):
-                byref_pid._obj.value = 9999
-                return 1
-
-            with patch.object(inj_mod.user32, "GetWindowThreadProcessId", side_effect=mock_get_pid_our_app), \
-                 patch.object(inj_mod.user32, "GetForegroundWindow", return_value=2222):
-                target = update_target_window()
-                # هدف باید همچنان همان پنجره خارجی نوت‌پد (1111) باقی بماند
-                self.assertEqual(target, 1111)
-
-    def test_update_target_window_switches_between_external_apps(self):
-        # تست سناریوی کاربر: سوئیچ از نوت‌پد به تلگرام بدون بستن برنامه
-        with patch.object(inj_mod.user32, "IsWindow", return_value=True), \
-             patch.object(inj_mod.kernel32, "GetCurrentProcessId", return_value=9999), \
-             patch("app.core.injector._is_desktop_or_taskbar", return_value=False):
-
-            # 1. کاربر در نوت‌پد است (HWND=1001, PID=1100)
-            def mock_notepad(hwnd, byref_pid):
-                byref_pid._obj.value = 1100
-                return 1
-
-            with patch.object(inj_mod.user32, "GetForegroundWindow", return_value=1001), \
-                 patch.object(inj_mod.user32, "GetWindowThreadProcessId", side_effect=mock_notepad):
-                target1 = update_target_window()
-                self.assertEqual(target1, 1001)
-
-            # 2. کاربر بدون توقف به تلگرام می‌رود (HWND=2002, PID=2200)
-            def mock_telegram(hwnd, byref_pid):
-                byref_pid._obj.value = 2200
-                return 1
-
-            with patch.object(inj_mod.user32, "GetForegroundWindow", return_value=2002), \
-                 patch.object(inj_mod.user32, "GetWindowThreadProcessId", side_effect=mock_telegram):
-                target2 = update_target_window()
-                # هدف بلافاصله به تلگرام سوئیچ می‌کند
-                self.assertEqual(target2, 2002)
+def test_focus_change_does_not_send_any_keys():
+    with patch.object(injector, "capture_target", return_value=(101, 12, 200)), \
+         patch.object(injector.user32, "GetAsyncKeyState", return_value=0), \
+         patch.object(injector.user32, "SendInput") as send:
+        assert not injector.inject_text("خصوصی", TARGET, "direct", "خصوصی")
+        send.assert_not_called()
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_batched_unicode_injection_preserves_non_bmp_and_half_space():
+    text = "می‌رود 🙂"
+    with patch.object(injector, "capture_target", return_value=TARGET), \
+         patch.object(injector.user32, "GetAsyncKeyState", return_value=0), \
+         patch.object(injector.user32, "SendInput", side_effect=lambda count, *_: count) as send:
+        assert injector.inject_text(text, TARGET, "unicode", text)
+        send.assert_called_once()
+        count, events, _ = send.call_args.args
+        assert count == len(text.encode("utf-16-le"))
+        actual = b"".join(events[i].union.ki.wScan.to_bytes(2, "little") for i in range(0, count, 2))
+        assert actual.decode("utf-16-le") == text
+
+
+def test_clipboard_only_copies_full_session():
+    with patch.object(injector, "copy_to_clipboard", return_value=True) as copy, \
+         patch.object(injector.user32, "SendInput") as send:
+        assert injector.inject_text("بخش دوم", None, "clipboard", "بخش اول بخش دوم")
+        copy.assert_called_once_with("بخش اول بخش دوم")
+        send.assert_not_called()
+
+
+def test_clipboard_uses_real_owner_handle_and_closes():
+    with patch.object(injector.win32gui, "CreateWindowEx", return_value=123) as create, \
+         patch.object(injector.win32gui, "DestroyWindow") as destroy, \
+         patch.object(injector.win32clipboard, "OpenClipboard") as open_clip, \
+         patch.object(injector.win32clipboard, "CloseClipboard") as close, \
+         patch.object(injector.win32clipboard, "EmptyClipboard"), \
+         patch.object(injector.win32clipboard, "SetClipboardText") as put:
+        assert injector.copy_to_clipboard("سلام")
+        assert create.call_count == 1
+        open_clip.assert_called_once_with(123)
+        put.assert_called_once_with("سلام", injector.win32con.CF_UNICODETEXT)
+        close.assert_called_once()
+        destroy.assert_called_once_with(123)
+
+
+def test_direct_input_prefers_pasting_whole_phrase():
+    with patch.object(injector, "_paste_phrase", return_value=True) as paste, \
+         patch.object(injector, "_send_unicode") as unicode_input:
+        assert injector.inject_text("متن یک‌جا\nخط دوم", TARGET, "direct", "")
+        paste.assert_called_once_with("متن یک‌جا\nخط دوم", TARGET)
+        unicode_input.assert_not_called()
+
+
+def test_clipboard_changed_after_paste_is_not_restored():
+    with patch.object(injector.win32clipboard, "OpenClipboard"), \
+         patch.object(injector.win32clipboard, "CloseClipboard"), \
+         patch.object(injector.win32clipboard, "GetClipboardSequenceNumber", return_value=33), \
+         patch.object(injector.win32clipboard, "EmptyClipboard") as empty:
+        injector._restore_text_clipboard(1, 32, "old")
+        empty.assert_not_called()
+
+
+def test_paste_sends_whole_multiline_phrase_and_restores_prior_text():
+    clipboard = MagicMock()
+    clipboard.EnumClipboardFormats.side_effect = [injector.win32con.CF_UNICODETEXT, 0]
+    clipboard.GetClipboardData.return_value = "متن قبلی"
+    clipboard.GetClipboardSequenceNumber.return_value = 11
+    with patch.object(injector, "win32clipboard", clipboard), \
+         patch.object(injector, "capture_target", return_value=TARGET), \
+         patch.object(injector, "_wait_for_modifiers", return_value=True), \
+         patch.object(injector.win32gui, "CreateWindowEx", return_value=9), \
+         patch.object(injector.win32gui, "DestroyWindow"), \
+         patch.object(injector.user32, "SendInput", return_value=4) as send, \
+         patch.object(injector.time, "sleep"):
+        assert injector._paste_phrase("خط یک\nخط دو", TARGET)
+        assert [args.args[0] for args in clipboard.SetClipboardText.call_args_list] == [
+            "خط یک\r\nخط دو", "متن قبلی"
+        ]
+        assert clipboard.EmptyClipboard.call_count == 2
+        assert [evt.union.ki.wVk for evt in send.call_args.args[1]] == [17, 86, 86, 17]
+
+
+def test_rich_clipboard_is_never_overwritten_for_direct_paste():
+    clipboard = MagicMock()
+    clipboard.EnumClipboardFormats.return_value = injector.win32con.CF_BITMAP
+    with patch.object(injector, "win32clipboard", clipboard), \
+         patch.object(injector, "capture_target", return_value=TARGET), \
+         patch.object(injector, "_wait_for_modifiers", return_value=True), \
+         patch.object(injector.win32gui, "CreateWindowEx", return_value=9), \
+         patch.object(injector.win32gui, "DestroyWindow"), \
+         patch.object(injector, "_send_unicode", return_value=True) as alternate:
+        assert injector.inject_text("متن", TARGET, "direct", "")
+        clipboard.EmptyClipboard.assert_not_called()
+        alternate.assert_called_once_with("متن", TARGET)
