@@ -1,3 +1,4 @@
+from app.i18n import tr
 """Local incremental dictation with Vosk's word-aligned stable prefix."""
 import json
 import os
@@ -66,6 +67,7 @@ class LiveDecoder:
     def feed(self, pcm):
         if self.rec.AcceptWaveform(pcm):
             self._final(self.rec.Result())
+            return True
         else:
             self.rec.SetPartialWords(False)
             draft = json.loads(self.rec.PartialResult()).get("partial", "")
@@ -98,6 +100,7 @@ class LiveAudioRecorder(StreamingAudioRecorder):
     def __init__(self, language, on_preview, on_words, compact=False, on_endpoint=None, **callbacks):
         super().__init__(on_chunk=None, **callbacks)
         self.on_endpoint = on_endpoint
+        self.next_language = None
         self.language = language
         self.compact = compact
         self.on_preview = on_preview
@@ -122,11 +125,17 @@ class LiveAudioRecorder(StreamingAudioRecorder):
                         if done.is_set() and blocks.empty():
                             break
                         continue
-                    decoder.feed(pcm)
+                    if decoder.feed(pcm):
+                        next_language = self.next_language() if self.next_language else self.language
+                        if next_language in LIVE_MODELS and next_language != self.language:
+                            self.language = next_language
+                            decoder = LiveDecoder(self.language, self.on_preview,
+                                                  lambda text: self.on_words(text, self._on_phrase_start()),
+                                                  self.compact, self.on_endpoint)
                 if not self._cancel.is_set():
                     decoder.finish()
             except Exception:
-                errors.append("موتور زنده آماده نیست؛ نصب مدل زبان را بررسی کنید")
+                errors.append(tr('Live recognizer unavailable. Check the language model.'))
                 self._stop.set()
 
         thread = threading.Thread(target=decode, name="LiveDecoder", daemon=True)
@@ -141,7 +150,7 @@ class LiveAudioRecorder(StreamingAudioRecorder):
             while not self._stop.is_set():
                 data, overflow = stream.read(size)
                 if overflow:
-                    errors.append("بخشی از ورودی میکروفون از دست رفت")
+                    errors.append(tr('Some microphone input was lost.'))
                     break
                 samples = np.frombuffer(data, dtype="<i2")
                 if stream.channels > 1:
@@ -158,7 +167,7 @@ class LiveAudioRecorder(StreamingAudioRecorder):
                 try:
                     blocks.put_nowait(pcm)
                 except queue.Full:
-                    errors.append("پردازش صدا از ضبط عقب افتاد")
+                    errors.append(tr('Audio processing fell behind recording.'))
                     break
                 if auto_stop and quiet / rate >= (silence_timeout if spoke else 8.0):
                     break

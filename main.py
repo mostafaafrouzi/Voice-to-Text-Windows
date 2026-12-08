@@ -1,3 +1,9 @@
+from app.languages import SPEECH_LANGUAGES
+from app.i18n import tr, direction, language
+from app.core.input_language import keyboard_language, restore_from_tray
+from app.core.injector import capture_target
+from app.core.live import LIVE_MODELS
+from PySide6.QtCore import QTimer
 import sys
 import ctypes
 from ctypes import wintypes
@@ -73,7 +79,7 @@ def main():
         pass
 
     if not ensure_single_instance():
-        print("[VoiceToText] یک نسخه دیگر از برنامه در حال اجراست.")
+        print(tr('Another instance is running.'))
         sys.exit(0)
 
     app = QApplication(sys.argv)
@@ -81,6 +87,7 @@ def main():
     app.setApplicationVersion(__version__)
     app.setOrganizationName("MostafaAfrouzi")
     app.setQuitOnLastWindowClosed(False)
+    app.setLayoutDirection(direction())
 
     # بارگذاری فونت Vazirmatn
     load_fonts()
@@ -108,10 +115,25 @@ def main():
 
     def open_settings():
         if settings_dialog_ref[0] is None:
-            dlg = SettingsDialog(register_hotkey=hotkey_mgr.register)
+            def configure(keys):
+                return "" if hotkey_mgr.configure(keys) else hotkey_mgr.error_action
+            dlg = SettingsDialog(configure_shortcuts=configure)
+            old_ui = language()
             settings_dialog_ref[0] = dlg
 
             def on_saved():
+                app.setLayoutDirection(direction())
+                if language() != old_ui:
+                    old_menu = tray.menu
+                    tray._init_menu()
+                    old_menu.deleteLater()
+                    pill.settings_btn.setToolTip(tr("Settings"))
+                    pill.hide_btn.setToolTip(tr("Hide widget"))
+                    pill.settings_btn.setAccessibleName(tr("Settings"))
+                    pill.hide_btn.setAccessibleName(tr("Hide widget"))
+                    pill._update_state_ui(engine.state, "")
+                    tray.copy_action.setEnabled(bool(engine.latest_text))
+                    show_state(engine.state, "")
                 pill.refresh_language()
                 # اعمال تم جدید
                 apply_global_theme(app)
@@ -133,33 +155,53 @@ def main():
     # پیام راهنمای کنسول و اعلان سیستم
     cur_hotkey = config.get("hotkey", "ctrl+alt+v").upper()
     print("=" * 60)
-    print(f"  Voice-to-Text Windows v{__version__} با موفقیت اجرا شد!")
-    print(f"  ویجت شناور در پایین صفحه دسکتاپ ظاهر شد.")
-    print(f"  کلید میانبر شروع/توقف: {cur_hotkey}")
-    print(f"  آیکون برنامه در کنار ساعت (System Tray) مقیم است.")
+    print(tr('Voice-to-Text Windows v{} started.').format(__version__))
+    print(tr('Widget ready.'))
+    print(tr('Shortcut: {}').format(cur_hotkey))
+    print(tr('Tray icon ready.'))
 
     mics = get_input_devices()
     if not mics:
-        print("  [هشدار] هیچ میکروفونی متصل نیست! لطفاً میکروفون یا هدفون وصل کنید.")
+        print(tr('No microphone detected.'))
         tray.showMessage(
-            "هشدار میکروفون",
-            "هیچ میکروفونی متصل نیست! لطفاً میکروفون یا هدفون خود را وصل کنید.",
+            tr('Microphone unavailable'),
+            tr('Connect a microphone or headset.'),
             tray.MessageIcon.Warning,
             6000
         )
     elif hotkey_registered:
         tray.showMessage(
             "Voice-to-Text Windows",
-            f"برنامه آماده است! کلید میانبر: {cur_hotkey}\nویجت در پایین صفحه فعال است.",
+            tr('Ready. Press {} to dictate.').format(cur_hotkey),
             tray.MessageIcon.Information,
             4000
         )
     else:
-        tray.showMessage("میانبر ثبت نشد", "میانبر دیگری در تنظیمات انتخاب کنید.")
+        tray.showMessage(tr('Shortcut unavailable'), tr('Choose another shortcut in Settings.'))
     print("=" * 60)
 
     # اتصال سیگنال‌ها
-    tray.toggle_listening_requested.connect(pill._on_hotkey_triggered)
+    last_target = None
+    last_layout = None
+    def poll_input():
+        nonlocal last_target, last_layout
+        target = capture_target()
+        if target:
+            last_target = target
+        if config.get("follow_keyboard") and target:
+            detected = keyboard_language(target, config.get("favorites"))
+            if detected and detected != last_layout:
+                select_language(detected)
+            last_layout = detected
+        elif not config.get("follow_keyboard"):
+            last_layout = None
+        pill.refresh_language()
+
+    def tray_toggle():
+        if engine.state in (SpeechState.IDLE, SpeechState.SUCCESS, SpeechState.ERROR):
+            restore_from_tray(last_target)
+        engine.toggle()
+    tray.toggle_listening_requested.connect(tray_toggle)
     def select_language(code):
         config.set("language", code)
         pill.refresh_language()
@@ -167,15 +209,37 @@ def main():
 
     def show_state(state, message):
         active = state in (SpeechState.LISTENING, SpeechState.TRANSCRIBING)
+        tray.set_state(state, message)
         tray.cancel_action.setEnabled(active)
         tray.toggle_action.setEnabled(state != SpeechState.TRANSCRIBING)
         if state == SpeechState.ERROR:
-            tray.showMessage("تایپ صوتی", message, tray.MessageIcon.Warning)
+            tray.showMessage(tr('Dictate'), message, tray.MessageIcon.Warning)
 
     def copy_latest():
         if not copy_to_clipboard(engine.latest_text):
-            tray.showMessage("کلیپ‌بورد", "متن کپی نشد. دوباره تلاش کنید.")
+            tray.showMessage(tr('Clipboard'), tr('Could not copy the text. Try again.'))
 
+    def shortcut(action):
+        favorites = config.get("favorites")
+        if action == "next":
+            current = config.get("language")
+            index = favorites.index(current) + 1 if current in favorites else 0
+            select_language(favorites[index % len(favorites)])
+        elif action == "copy":
+            copy_latest()
+        elif action == "cancel" and engine.state in (SpeechState.LISTENING, SpeechState.TRANSCRIBING):
+            engine.cancel()
+        elif action == "widget":
+            pill.setVisible(not pill.isVisible())
+        elif action in SPEECH_LANGUAGES:
+            select_language(action)
+
+    hotkey_mgr.on_action = shortcut
+    watcher = QTimer(app)
+    watcher.setInterval(250)
+    watcher.timeout.connect(poll_input)
+    watcher.start()
+    show_state(engine.state, "")
     engine.on_result = lambda raw, cleaned: pill.bridge.text_ready.emit()
     pill.bridge.text_ready.connect(lambda: tray.copy_action.setEnabled(True), Qt.ConnectionType.QueuedConnection)
     pill.bridge.state_changed.connect(show_state, Qt.ConnectionType.QueuedConnection)
@@ -201,8 +265,8 @@ def main():
         def on_update_found(result: UpdateResult):
             # نمایش اعلان در سیستم‌تری
             tray.showMessage(
-                "بروزرسانی موجود است",
-                f"نسخه {result.latest_version} در دسترس است. برای نصب روی تنظیمات کلیک کنید.",
+                tr('Update available'),
+                tr('Version {} is available. Open Settings to download.').format(result.latest_version),
                 tray.MessageIcon.Information,
                 5000
             )

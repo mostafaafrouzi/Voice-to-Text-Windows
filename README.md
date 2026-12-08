@@ -8,9 +8,9 @@ A Windows desktop app for dictation. Press a global shortcut to start speaking. 
 
 ![Floating widget showing a sample Persian dictation preview](docs/screenshots/live-dictation.png)
 
-![Version 2.4.2 settings showing speech language, microphone and recognition mode](docs/screenshots/settings.png)
+![English settings with keyboard layout following and favorite languages](docs/screenshots/settings-en.png)
 
-The Windows interface is in Persian. The settings screenshot shows the default speech language and recognition mode.
+These screenshots show the 2.5.0 development build. The download link opens the latest published release.
 
 ## Install and dictate
 
@@ -19,7 +19,14 @@ The Windows interface is in Persian. The settings screenshot shows the default s
 3. Speak. Keep the cursor in the destination field as you dictate. Press the shortcut or click the microphone again to stop, then wait for the completion status.
 4. Use the tray menu to cancel a dictation, copy the latest transcript, show the widget, choose a spoken language, or open settings.
 
-Version 2.4.2 was tested on x64 Windows 11. The installer targets x64 Windows 10 version 1809 or later. Installation and upgrade on Windows 10 1809 remain unverified. It requires a working microphone and internet access for online modes. The installer and portable bundle include Python. The interface is in Persian. Speech language is selectable, defaults to Persian, and is applied from the next dictation session.
+The x64 installer targets Windows 10 version 1809 and later. Windows 10 installation and upgrade still need verification. Packaged builds include Python. A microphone is required for dictation.
+
+## Languages, shortcuts and tray controls in 2.5.0
+
+- Left-click the tray microphone to start or finish. The filled microphone indicates recording. Right-click for languages, settings, About and transcript actions.
+- Press `Ctrl+Alt+V` to dictate or `Ctrl+Alt+L` to cycle through favorites. In Settings, check and drag languages into your preferred order. You can also assign shortcuts for individual languages, cancellation, copying and showing or hiding the widget.
+- Enable keyboard layout matching to select a favorite language when the layout changes in the focused application. During offline Persian or English dictation, switching between these languages takes effect at a phrase boundary. Changes involving online recognition apply to the next recording.
+- Choose English, Persian or the Windows language for the interface. New installations use the Windows language when supported and otherwise English. Existing settings keep the Persian interface. The speech language is selected separately.
 
 ## Recognition modes
 

@@ -1,3 +1,4 @@
+from app.i18n import tr
 import concurrent.futures
 import io
 import json
@@ -97,6 +98,7 @@ class StreamingSpeechEngine:
                     compact=settings["recognition_mode"] == "live_fast",
                     on_endpoint=lambda: self._live_endpoint(session), **callbacks,
                 )
+                recorder.next_language = lambda: self._next_live_language(session)
             else:
                 recorder = StreamingAudioRecorder(
                     on_chunk=lambda wav, target: self._queue(session, wav, target), **callbacks,
@@ -140,6 +142,18 @@ class StreamingSpeechEngine:
             session.live_pending.clear()
             self._write(session, session.live_target, raw, cleaned)
 
+    @property
+    def recording_language(self):
+        with self._lock:
+            return self._session.settings["language"] if self._session else None
+
+    def _next_live_language(self, session):
+        with self._lock:
+            desired = config.get("language")
+            if session is self._session and desired in LIVE_MODELS:
+                session.settings["language"] = desired
+            return session.settings["language"]
+
     def _live_endpoint(self, session):
         with self._lock:
             session.live_target = None
@@ -153,7 +167,7 @@ class StreamingSpeechEngine:
             if session is not self._session:
                 return
             if session.submitted - session.delivered >= MAX_PENDING_CHUNKS:
-                session.error = "اتصال کند است؛ بخشی از گفتار ثبت نشد"
+                session.error = tr('Connection slow. Part of the audio was missed.')
                 self.stop_and_finalize()
                 return
             sequence = session.submitted
@@ -188,9 +202,9 @@ class StreamingSpeechEngine:
         except sr.UnknownValueError:
             return "", "", ""
         except (OSError, sr.RequestError):
-            return "", "", "ارتباط با سرویس گفتار برقرار نشد"
+            return "", "", tr('Could not reach the speech service.')
         except Exception:
-            return "", "", "پردازش صدا ناموفق بود"
+            return "", "", tr('Could not process audio.')
 
     @staticmethod
     def _parse_response(response):
@@ -239,9 +253,9 @@ class StreamingSpeechEngine:
                                  target, method,
                                  self._latest_text)
             if not result:
-                session.error = "درج انجام نشد؛ متن از منوی برنامه قابل کپی است"
+                session.error = tr('Insertion failed. Copy the text from the tray menu.')
         except OSError:
-            session.error = "درج انجام نشد؛ متن از منوی برنامه قابل کپی است"
+            session.error = tr('Insertion failed. Copy the text from the tray menu.')
         if self.on_result:
             self.on_result(raw, cleaned)
 
@@ -251,7 +265,7 @@ class StreamingSpeechEngine:
             if session is not self._session:
                 return
             if session.live_pending:
-                session.error = "کادر مقصد پیدا نشد؛ متن از منوی برنامه قابل کپی است"
+                session.error = tr('No destination field. Copy the text from the tray menu.')
             session.capture_done = True
             session.error = error or session.error
             if session.delivered < session.submitted:
@@ -269,7 +283,7 @@ class StreamingSpeechEngine:
             play_stop_sound()
             self._set_state(SpeechState.SUCCESS)
         else:
-            self._set_state(SpeechState.IDLE, "گفتاری تشخیص داده نشد")
+            self._set_state(SpeechState.IDLE, tr('No speech detected.'))
 
     def stop_and_finalize(self):
         with self._lock:
