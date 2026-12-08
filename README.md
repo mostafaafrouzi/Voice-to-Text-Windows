@@ -1,48 +1,63 @@
-# تایپ صوتی ویندوز
+# Voice-to-Text Windows
 
-برای دیکتهٔ فارسی، انگلیسی و زبان‌های دیگر در ویندوز. برنامه با میانبر سراسری شروع به ضبط می‌کند و در حالت پیش‌فرض فارسی و انگلیسی، متن موقت را روی ویجت نشان می‌دهد و واژه‌های تثبیت‌شده را حین صحبت در پنجرهٔ مقصد می‌نویسد. مدل‌های Vosk در بسته قرار دارند. سایر زبان‌ها از تشخیص عبارتی آنلاین Google استفاده می‌کنند.
+A Windows desktop app for dictation. Press a global shortcut to start speaking. In the default Live mode, Persian and English are recognized on your PC. The floating widget shows draft words and the app inserts confirmed words into the focused text field. The bundled Vosk models work offline. Other languages use Google's online phrase recognition.
 
-[دریافت آخرین نسخه](https://github.com/mostafaafrouzi/Voice-to-Text-Windows/releases/latest) · [راهنمای انگلیسی](README_EN.md) · [گزارش مشکل](https://github.com/mostafaafrouzi/Voice-to-Text-Windows/issues)
+[Download the latest release](https://github.com/mostafaafrouzi/Voice-to-Text-Windows/releases/latest) · [فارسی](README.fa.md) · [Report an issue](https://github.com/mostafaafrouzi/Voice-to-Text-Windows/issues)
 
-## نصب و اولین دیکته
+## Screenshots
 
-1. فایل `VoiceToText-Setup-vX.Y.Z.exe` را اجرا کنید، یا بستهٔ `VoiceToText-Portable.zip` را کامل استخراج کنید و `VoiceToText.exe` را در همان پوشه باز کنید.
-2. در Notepad یا برنامهٔ مقصد روی محل ورود متن کلیک کنید. میانبر پیش‌فرض `Ctrl+Alt+V` یا دکمهٔ میکروفون روی ویجت را بزنید.
-3. صحبت کنید. در حالت زنده، نشانگر را در همان فیلد نگه دارید. برای پایان، دوباره میانبر یا میکروفون را بزنید و تا نمایش وضعیت «ثبت شد» صبر کنید.
-4. از منوی آیکون کنار ساعت به «لغو دیکته»، «کپی آخرین دیکته»، فهرست زبان‌ها و تنظیمات دسترسی دارید.
+![Floating widget showing a sample Persian dictation preview](docs/screenshots/live-dictation.png)
 
-به Windows 10 نسخهٔ 1809 یا جدیدتر یا Windows 11 روی x64، میکروفون نیاز است. حالت‌های آنلاین به اینترنت نیاز دارند. اجرای بستهٔ آماده به نصب Python نیاز ندارد. زبان گفتار را از روی ویجت یا منوی کنار ساعت انتخاب کنید. فارسی پیش‌فرض است و انتخاب زبان برای نشست بعد اعمال می‌شود.
+![Version 2.4.2 settings showing speech language, microphone and recognition mode](docs/screenshots/settings.png)
 
-برای حفظ ارتباط بین واژه‌ها در جمله‌های بلند، در تنظیمات «کامل پس از پایان ضبط» را انتخاب کنید. این حالت تا ۴۵ ثانیه ضبط می‌کند و پس از توقف، گفتار را یکجا برای تشخیص می‌فرستد.
+The Windows interface is in Persian. The settings screenshot shows the default speech language and recognition mode.
 
-### مدل فارسی
+## Install and dictate
 
-بستهٔ برنامه شامل مدل سبک فارسی است. برای استفاده از مدل بزرگ، [مدل فارسی Vosk نسخهٔ ۰٫۴۲](https://alphacephei.com/vosk/models/vosk-model-fa-0.42.zip) را استخراج کنید تا پوشهٔ `%LOCALAPPDATA%\VoiceToTextWindows\models\vosk-model-fa-0.42` ایجاد شود. حالت «زنده و آفلاین» در دیکتهٔ بعدی مدل نصب‌شده را انتخاب می‌کند. برای رایانه‌های کم‌حافظه یا شروع سریع‌تر، «زنده با مدل سبک فارسی» هم در تنظیمات در دسترس است.
+1. Run `VoiceToText-Setup-vX.Y.Z.exe`, or extract the entire `VoiceToText-Portable.zip` archive and run `VoiceToText.exe` inside it.
+2. Place the text cursor in Notepad or another application. Press `Ctrl+Alt+V` or click the microphone on the floating widget.
+3. Speak. Keep the cursor in the destination field as you dictate. Press the shortcut or click the microphone again to stop, then wait for the completion status.
+4. Use the tray menu to cancel a dictation, copy the latest transcript, show the widget, choose a spoken language, or open settings.
 
-دقت به صدا، میکروفون و واژه‌های جمله بستگی دارد. مدل بزرگ در اولین دیکته برای بارگیری زمان بیشتری می‌خواهد. کلماتی که روی ویجت می‌بینید موقت‌اند و پس از تثبیت در مقصد درج می‌شوند.
+Version 2.4.2 was tested on x64 Windows 11. The installer targets x64 Windows 10 version 1809 or later. Installation and upgrade on Windows 10 1809 remain unverified. It requires a working microphone and internet access for online modes. The installer and portable bundle include Python. The interface is in Persian. Speech language is selectable, defaults to Persian, and is applied from the next dictation session.
 
-## انتخاب روش درج
+## Recognition modes
 
-- **درج یک‌جای عبارت** در حالت زنده، متن را در کادرهای استاندارد ویندوز مستقیماً در محل نشانگر می‌نویسد. در برنامه‌هایی مانند مرورگر از تایپ یونیکد استفاده می‌کند. در حالت آنلاین عبارت را با چسباندن وارد می‌کند. برنامه محتوای متنی قبلی کلیپ‌بورد را برمی‌گرداند و اگر کلیپ‌بورد حاوی قالب دیگری باشد، از تایپ یونیکد استفاده می‌کند. تایپ یونیکد به‌صورت مستقل هم قابل انتخاب است. اگر فوکوس حین پردازش عوض شود، آخرین متن از منوی کنار ساعت قابل کپی است.
-- **فقط کپی متن در کلیپ‌بورد** متن نشست را پیوسته در کلیپ‌بورد می‌گذارد. برای برنامه‌هایی که درج مستقیم را نمی‌پذیرند، بعد از پایان ضبط متن را بچسبانید.
+| Mode | When text is inserted |
+| --- | --- |
+| Live (default) | Persian and English are processed locally while you speak. Other languages use online phrase recognition. |
+| Live with the compact Persian model | Uses the bundled compact model for Persian even when the larger model is installed. |
+| Online after each phrase | Sends phrases to Google and inserts each result when it arrives. |
+| Complete after recording | Records up to 45 seconds and sends the recording to Google as one request when recording stops. |
 
-فرمان‌هایی مانند «ویرگول»، «علامت سؤال» و «خط جدید» برای فارسی و فرمان‌های معادل برای انگلیسی در تنظیمات قابل فعال‌سازی هستند. نیم‌فاصله و شکل ارقام فارسی هم قابل تنظیم‌اند.
+### Persian model
 
-## رفع اشکال
+The app includes the compact Persian model. For the larger vocabulary, extract [Vosk Persian 0.42](https://alphacephei.com/vosk/models/vosk-model-fa-0.42.zip) into `%LOCALAPPDATA%\VoiceToTextWindows\models` with its original directory name. The default live mode detects the installed model at the next dictation. Choose compact live mode for a faster cold start or lower memory usage.
 
-- **صدا دریافت نمی‌شود** — در تنظیمات حریم خصوصی ویندوز، دسترسی برنامه‌های دسکتاپ به میکروفون را بررسی و ورودی مناسب را انتخاب کنید.
-- **پاسخ دیر می‌رسد** — در حالت عبارتی آنلاین، درخواست پس از مکث فرستاده می‌شود. با گذشت زمان ترجیحی، برنامه مکث کوتاه‌تری را می‌پذیرد. گفتار طولانی بدون مکث، سقف جداگانه دارد و زمان شبکه و سرویس به زمان ضبط اضافه می‌شود.
-- **سرویس گفتار در دسترس نیست** — اتصال به Google را بررسی کنید. اگر شبکهٔ شما به پروکسی نیاز دارد، نشانی کامل مانند `http://127.0.0.1:10809` را در تنظیمات وارد کنید.
-- **در یک برنامه متن ظاهر نمی‌شود** — با Notepad معمولی امتحان کنید. اگر مشکل فقط در یک برنامه رخ می‌دهد، حالت کلیپ‌بورد را به کار ببرید. ویندوز ممکن است درج را در برنامه‌ای که با دسترسی بالاتری اجرا شده مسدود کند.
-- **میانبر کار نمی‌کند** — ترکیب دیگری را انتخاب کنید. ویندوز میانبرهای رزروشده یا در اختیار برنامهٔ دیگر را ثبت نمی‌کند.
+Recognition accuracy depends on the speaker, microphone, and vocabulary. The larger model takes longer to load on first use. Words on the widget are provisional until the recognizer commits them to the destination.
 
-## اینترنت و حریم خصوصی
+## Text delivery
 
-تشخیص زندهٔ فارسی و انگلیسی روی دستگاه انجام می‌شود. در حالت آنلاین، قطعه‌های صدا از طریق HTTPS برای تشخیص به سرویس Google ارسال می‌شوند. برنامه متن و صدای نشست را در فایل ذخیره نمی‌کند. آخرین متن در حافظهٔ برنامه است و تا دیکتهٔ بعدی یا خروج قابل کپی است. حالت کلیپ‌بورد از تاریخچهٔ کلیپ‌بورد ویندوز پیروی می‌کند.
+- **Direct insertion** writes into standard Windows edit controls at the caret and uses Unicode typing in browsers during live dictation. Online modes paste whole phrases and restore the previous plain-text clipboard. If the clipboard contains another format, the app uses Unicode input. You can also select Unicode input explicitly. If the foreground window or focused Windows control changes during recognition, retrieve the result with **Copy latest dictation** in the tray menu.
+- **Clipboard only** writes the cumulative transcript to the clipboard. Paste it manually after recording when using applications that do not accept direct input.
 
-## اجرا و ساخت از سورس
+Persian and English support spoken punctuation such as “comma”, “question mark”, and “new line”. Persian text can also use half-spaces and Persian digits.
 
-در PowerShell روی ویندوز، با Python 3.12 یا 3.13 از نوع x64 اجرا کنید.
+## Troubleshooting
+
+- **No audio** — Check Windows microphone access for desktop apps and select the intended microphone in settings.
+- **Delayed transcription** — Online phrase requests start after a pause. After the preferred phrase duration, the app accepts a shorter pause. Long uninterrupted speech has a separate time limit. Network and service time add to the wait.
+- **Recognition unavailable** — Check whether the network can reach Google. If a proxy is required, enter its full address, such as `http://127.0.0.1:10809`, in settings.
+- **Text does not appear in a particular application** — Try regular Notepad, then use clipboard mode for the affected application. Windows can block input into applications running with higher privileges.
+- **The shortcut does not trigger** — Choose a key combination Windows can register. Other applications and Windows itself can reserve shortcuts.
+
+## Privacy and connectivity
+
+Live Persian and English dictation runs on your PC. Online modes send captured phrases over HTTPS to Google for recognition. It keeps the latest transcript in memory for the tray copy action and writes neither recorded audio nor transcript to app files. The clipboard mode follows Windows clipboard history settings.
+
+## Run and build from source
+
+Use x64 Python 3.12 or 3.13 in Windows PowerShell.
 
 ```powershell
 python -m venv .venv
@@ -53,6 +68,6 @@ python -m venv .venv
 .\.venv\Scripts\python.exe build_installer.py
 ```
 
-بستهٔ اجرایی در `dist/VoiceToText/` و فایل نصب در `dist/` ساخته می‌شود. ساخت فایل نصب به Inno Setup 6 نیاز دارد.
+The portable bundle is built under `dist/VoiceToText/`. The optional installer build requires Inno Setup 6 and places the setup file in `dist/`.
 
-[مجوز برنامه](LICENSE) · [مجوزهای وابستگی‌ها](THIRD_PARTY.md)
+[MIT license](LICENSE) · [Third-party notices](THIRD_PARTY.md)

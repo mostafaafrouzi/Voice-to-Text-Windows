@@ -52,7 +52,7 @@ class TestSmokeIntegration(unittest.TestCase):
         self.assertTrue(os.path.isfile("build_installer.py"))
         self.assertTrue(os.path.isfile("main.py"))
         self.assertTrue(os.path.isfile("README.md"))
-        self.assertTrue(os.path.isfile("README_EN.md"))
+        self.assertTrue(os.path.isfile("README.fa.md"))
 
 
 if __name__ == "__main__":
