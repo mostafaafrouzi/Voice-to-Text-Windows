@@ -1,4 +1,3 @@
-from app.i18n import tr
 """Local incremental dictation with Vosk's word-aligned stable prefix."""
 import json
 import os
@@ -9,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..i18n import tr
 from .audio_meter import StreamingAudioRecorder
 
 LIVE_MODELS = {
@@ -38,6 +38,12 @@ def load_model(name):
     return vosk.Model(str(path))
 
 
+COMMAND_PREFIXES = {
+    "علامت", "سه", "دو", "برو", "خط", "سطر", "پرانتز", "گیومه", "می", "نمی",
+    "question", "exclamation", "full", "new", "open", "close", "dot",
+}
+
+
 class LiveDecoder:
     def __init__(self, language, on_preview, on_words, compact=False, on_endpoint=None):
         from vosk import KaldiRecognizer
@@ -45,24 +51,62 @@ class LiveDecoder:
         self.rec.SetWords(True)
         self.on_preview = on_preview
         self.on_words = on_words
-        self.end = -1
         self.on_endpoint = on_endpoint
         self.committed = []
+        self.end = -1
         self.draft = ""
+        self.persian = language == "fa-IR"
+        self.first_candidate = ""
+        self.stable_samples = 0
 
     def _emit(self, words, final):
-        remaining = [w for w in words if (w["start"] + w["end"]) / 2 > self.end]
-        # Hold possible multi-word commands and Persian prefixes until resolved.
-        prefixes = {"علامت","سه","دو","برو","خط","سطر","پرانتز","گیومه","می","نمی",
-                    "question","exclamation","full","new","open","close","dot"}
+        tokens = [w["word"] for w in words]
+        count = len(self.committed)
+        if tokens[:count] == self.committed:
+            # Partial results describe the entire phrase. Word times can move
+            # as the decoder refines them, even when the words stay identical.
+            start = count
+        elif self.committed[:len(tokens)] == tokens:
+            return
+        elif self.end >= 0:
+            # A revision earlier in the phrase can shift the token index.
+            # Match the last written word by its overlap with the old boundary.
+            start = 0
+            for i, word in enumerate(words):
+                if word["start"] >= self.end:
+                    break
+                if word["word"] == self.committed[-1] or (word["start"] + word["end"]) / 2 <= self.end:
+                    start = i + 1
+        else:
+            # A first word emitted from a stable preview has no timestamp yet.
+            start = count
+        if start and start <= len(words):
+            self.end = max(self.end, words[start - 1]["end"])
+        remaining = words[start:]
         if not final:
-            while remaining and remaining[-1]["word"] in prefixes:
+            if self.persian and remaining and remaining[-1].get("conf", 1) < 0.8:
+                remaining.pop()
+            while remaining and remaining[-1]["word"] in COMMAND_PREFIXES:
                 remaining.pop()
         if remaining:
-            words = [w["word"] for w in remaining]
-            self.committed.extend(words)
-            self.on_words(" ".join(words))
+            emitted = [w["word"] for w in remaining]
+            self.committed.extend(emitted)
+            self.on_words(" ".join(emitted))
             self.end = remaining[-1]["end"]
+
+    def _early_first_word(self, draft, samples):
+        # Wait for following speech and agreement over 480 ms of input audio.
+        # Silence, an isolated command prefix, or a revision resets the wait.
+        tokens = draft.split()
+        candidate = tokens[0] if len(tokens) > 1 else ""
+        if candidate != self.first_candidate:
+            self.first_candidate = candidate
+            self.stable_samples = 0
+        elif candidate and candidate not in COMMAND_PREFIXES:
+            self.stable_samples += samples
+            if self.stable_samples >= 7680:
+                self.committed.append(candidate)
+                self.on_words(candidate)
 
     def feed(self, pcm):
         if self.rec.AcceptWaveform(pcm):
@@ -76,6 +120,8 @@ class LiveDecoder:
                 self.draft = draft
             self.rec.SetPartialWords(True)
             self._emit(json.loads(self.rec.PartialResult()).get("partial_result", []), False)
+            if self.persian and not self.committed:
+                self._early_first_word(draft, len(pcm) // 2)
 
     def _final(self, result):
         final = json.loads(result)
@@ -83,8 +129,10 @@ class LiveDecoder:
             self._emit(final["result"], True)
         else:
             words = final.get("text", "").split()
-            if words[:len(self.committed)] == self.committed and len(words) > len(self.committed):
+            if len(words) > len(self.committed):
                 self.on_words(" ".join(words[len(self.committed):]))
+        self.first_candidate = ""
+        self.stable_samples = 0
         self.committed.clear()
         self.end = -1
         self.draft = ""
