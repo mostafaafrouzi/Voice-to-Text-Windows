@@ -43,44 +43,75 @@ class HotkeyManager(QAbstractNativeEventFilter):
         super().__init__()
         self._on_triggered = on_triggered_callback
         self._current_hotkey = None
-        self._binding = None
-        self._active_id = None
+        self._registered = {}
+        self._dispatch = {}
+        self.on_action = None
+        self.error_action = ""
 
     @property
     def current_hotkey(self):
         return self._current_hotkey
 
     def start(self):
-        return self.register(config.get("hotkey"))
+        shortcuts = {"toggle": config.get("hotkey"), **config.get("shortcuts")}
+        if self.configure(shortcuts):
+            return True
+        # Keep available shortcuts operational when another app owns a saved binding.
+        working = {}
+        for action, keys in shortcuts.items():
+            proposal = {**working, action: keys}
+            if self.configure(proposal):
+                working = proposal
+        return False
 
     def register(self, hotkey):
-        try:
-            binding = parse_hotkey(hotkey)
-        except ValueError:
-            return False
-        if binding == self._binding:
-            self._current_hotkey = hotkey
-            return True
-        identifier = 2 if self._active_id == 1 else 1
-        if not user32.RegisterHotKey(None, identifier, *binding):
-            return False
-        self.unregister()
-        self._active_id = identifier
-        self._binding = binding
-        self._current_hotkey = hotkey
+        return self.configure({"toggle": hotkey})
+
+    def configure(self, shortcuts):
+        desired = {}
+        for action, value in shortcuts.items():
+            if not value:
+                continue
+            self.error_action = action
+            try:
+                binding = parse_hotkey(value)
+            except (ValueError, AttributeError):
+                return False
+            if binding in desired:
+                return False
+            desired[binding] = action
+
+        added = {}
+        for binding, action in desired.items():
+            if binding in self._registered:
+                continue
+            used = set(self._registered.values()) | set(added.values())
+            identifier = next(i for i in range(1, 0xBFFF) if i not in used)
+            if not user32.RegisterHotKey(None, identifier, *binding):
+                for registered in added.values():
+                    user32.UnregisterHotKey(None, registered)
+                self.error_action = action
+                return False
+            added[binding] = identifier
+        for binding in self._registered.keys() - desired.keys():
+            user32.UnregisterHotKey(None, self._registered.pop(binding))
+        self._registered.update(added)
+        self._dispatch = {self._registered[key]: action for key, action in desired.items()}
+        self._current_hotkey = shortcuts.get("toggle", "")
+        self.error_action = ""
         return True
 
     def unregister(self):
-        if self._active_id is not None:
-            user32.UnregisterHotKey(None, self._active_id)
-            self._active_id = None
-            self._binding = None
-            self._current_hotkey = None
+        self.configure({})
 
     def nativeEventFilter(self, event_type, message):
         if event_type in (b"windows_generic_MSG", b"windows_dispatcher_MSG"):
             msg = wintypes.MSG.from_address(int(message))
-            if msg.message == WM_HOTKEY and msg.wParam == self._active_id:
-                self._on_triggered()
+            if msg.message == WM_HOTKEY and msg.wParam in self._dispatch:
+                action = self._dispatch[msg.wParam]
+                if action == "toggle":
+                    self._on_triggered()
+                elif self.on_action:
+                    self.on_action(action)
                 return True, 0
         return False, 0

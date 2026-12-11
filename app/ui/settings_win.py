@@ -1,3 +1,6 @@
+from app.i18n import tr, direction
+from .about import show_about
+from PySide6.QtWidgets import QListWidget, QListWidgetItem, QAbstractItemView
 from threading import Thread
 
 from PySide6.QtCore import Qt, Signal, Slot, QTimer, QUrl
@@ -85,7 +88,7 @@ class HotkeyRecorderWidget(QWidget):
         self.display_label.setFont(get_font(12, QFont.Weight.Bold))
         layout.addWidget(self.display_label, 1)
 
-        self.record_btn = QPushButton("تغییر")
+        self.record_btn = QPushButton(tr('Change'))
         self.record_btn.setObjectName("RecordHotkeyBtn")
         self.record_btn.setFixedSize(64, 32)
         self.record_btn.setFont(get_font(11))
@@ -112,15 +115,15 @@ class HotkeyRecorderWidget(QWidget):
     def _start_recording(self):
         self._recording = True
         self._current_keys = set()
-        self.display_label.setText("کلیدهای دلخواه را فشار دهید...")
-        self.record_btn.setText("لغو")
+        self.display_label.setText(tr('Press the shortcut…'))
+        self.record_btn.setText(tr('Cancel'))
         self.display_label.setStyleSheet("background: rgba(47,129,247,0.12); border: 1.5px solid rgba(47,129,247,0.5); border-radius: 8px; padding: 4px 10px;")
         self.setFocus()
 
     def _stop_recording(self):
         self._recording = False
         self._current_keys = set()
-        self.record_btn.setText("تغییر")
+        self.record_btn.setText(tr('Change'))
         self.display_label.setStyleSheet("")
         self._update_display()
 
@@ -128,7 +131,7 @@ class HotkeyRecorderWidget(QWidget):
         if self._recorded_hotkey:
             self.display_label.setText(self._recorded_hotkey.upper())
         else:
-            self.display_label.setText("میانبر تعریف نشده")
+            self.display_label.setText(tr('Unassigned'))
 
     def keyPressEvent(self, event: QKeyEvent):
         if not self._recording:
@@ -159,12 +162,12 @@ class HotkeyRecorderWidget(QWidget):
 
     def _show_live_keys(self):
         if self._current_keys:
-            self.display_label.setText(self._build_hotkey_from_keys(self._current_keys).upper() or "کلیدهای دلخواه را فشار دهید...")
+            self.display_label.setText(self._build_hotkey_from_keys(self._current_keys).upper() or tr('Press the shortcut…'))
 
     def _finish_recording(self):
         self._recording = False
         self._current_keys = set()
-        self.record_btn.setText("تغییر")
+        self.record_btn.setText(tr('Change'))
         self.display_label.setStyleSheet("")
         self._update_display()
         self.hotkey_changed.emit(self._recorded_hotkey)
@@ -246,17 +249,18 @@ class SettingsDialog(QDialog):
     settings_saved = Signal()
     update_checked = Signal(object)
 
-    def __init__(self, parent=None, *, register_hotkey=None):
+    def __init__(self, parent=None, *, register_hotkey=None, configure_shortcuts=None):
         super().__init__(parent)
         load_fonts()
-        self.setWindowTitle(f"تنظیمات — Voice-to-Text Windows v{__version__}")
+        self.setWindowTitle(tr('Settings — Voice-to-Text Windows v{}').format(__version__))
         self.setWindowIcon(create_app_icon())
         self.setMinimumSize(460, 400)
         self.resize(540, min(680, self.screen().availableGeometry().height() - 70))
-        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.setLayoutDirection(direction())
         self.setFont(get_font(12))
 
         self._register_hotkey = register_hotkey
+        self.configure_shortcuts = configure_shortcuts
 
         self._init_ui()
         self._apply_theme()
@@ -329,7 +333,7 @@ QComboBox::drop-down {{
     border: none;
     width: 26px;
 }}
-QComboBox QAbstractItemView {{
+QListWidget, QComboBox QAbstractItemView {{
     background-color: {c["bg_card"]};
     border: 1px solid {c["border"]};
     border-radius: 8px;
@@ -358,7 +362,7 @@ QCheckBox {{
     color: {c["text_primary"]};
     spacing: 10px;
 }}
-QCheckBox::indicator {{
+QCheckBox::indicator, QListWidget::indicator {{
     width: 18px;
     height: 18px;
     border-radius: 5px;
@@ -368,7 +372,7 @@ QCheckBox::indicator {{
 QCheckBox::indicator:hover {{
     border-color: {c["accent"]};
 }}
-QCheckBox::indicator:checked {{
+QCheckBox::indicator:checked, QListWidget::indicator:checked {{
     background-color: {c["accent"]};
     border-color: {c["accent"]};
     image: url({check_path});
@@ -503,7 +507,7 @@ QPushButton#RecordHotkeyBtn:hover {{
         hl.setSpacing(2)
 
         hr = QHBoxLayout()
-        title_lbl = QLabel("تنظیمات")
+        title_lbl = QLabel(tr('Settings'))
         title_lbl.setObjectName("HeaderTitle")
         title_lbl.setFont(get_font(17, QFont.Weight.Bold))
         hr.addWidget(title_lbl)
@@ -515,7 +519,7 @@ QPushButton#RecordHotkeyBtn:hover {{
         hr.addWidget(ver_lbl)
         hl.addLayout(hr)
 
-        sub = QLabel("تایپ صوتی ویندوز")
+        sub = QLabel(tr('Voice-to-Text Windows'))
         sub.setObjectName("HeaderSub")
         sub.setFont(get_font(12))
         hl.addWidget(sub)
@@ -532,56 +536,76 @@ QPushButton#RecordHotkeyBtn:hover {{
         bl.setSpacing(12)
 
         # ---- کارت ۱: تشخیص گفتار ----
-        c1 = SectionCard("🎙 تشخیص گفتار و زبان")
-        row = QHBoxLayout(); row.addWidget(self._make_label("زبان پیش‌فرض:"))
+        c1 = SectionCard(tr('Speech and language'))
+        row = QHBoxLayout(); row.addWidget(self._make_label(tr('Speech language')))
         self.lang_combo = self._make_combo()
         for code, name in SPEECH_LANGUAGES.items():
             self.lang_combo.addItem(name, code)
         row.addWidget(self.lang_combo); c1.body_layout.addLayout(row)
 
-        row2 = QHBoxLayout(); row2.addWidget(self._make_label("میکروفون:"))
+        row2 = QHBoxLayout(); row2.addWidget(self._make_label(tr('Microphone')))
         self.mic_combo = self._make_combo()
         self._fill_microphones()
         row2.addWidget(self.mic_combo); c1.body_layout.addLayout(row2)
 
-        self.punct_check = self._make_check("فرمان‌های نگارشی فارسی و انگلیسی")
-        self.half_space_check = self._make_check("اعمال نیم‌فاصله فارسی (می‌رود، کتاب‌ها...)")
-        self.digits_check = self._make_check("ارقام فارسی (۱۲۳ به جای 123)")
+        self.punct_check = self._make_check(tr('Spoken punctuation in Persian and English'))
+        self.half_space_check = self._make_check(tr('Persian half-spaces'))
+        self.digits_check = self._make_check(tr('Persian digits (۱۲۳)'))
         c1.body_layout.addWidget(self.punct_check)
         c1.body_layout.addWidget(self.half_space_check)
         c1.body_layout.addWidget(self.digits_check)
 
         row_proxy = QHBoxLayout()
-        row_proxy.addWidget(self._make_label("پروکسی (اختیاری):"))
-        self.proxy_edit = self._make_lineedit("مثال: http://127.0.0.1:10809")
+        row_proxy.addWidget(self._make_label(tr('Proxy (optional)')))
+        self.proxy_edit = self._make_lineedit(tr('Example: http://127.0.0.1:10809'))
         row_proxy.addWidget(self.proxy_edit)
         c1.body_layout.addLayout(row_proxy)
 
+        c1.body_layout.addWidget(self._make_label(tr("Interface language")))
+        self.interface_combo = self._make_combo()
+        for code, label in [("system", tr("Follow Windows")), ("en", "English"), ("fa", "فارسی")]:
+            self.interface_combo.addItem(label, code)
+        self.interface_combo.setCurrentIndex(max(0, self.interface_combo.findData(config.get("ui_language"))))
+        c1.body_layout.addWidget(self.interface_combo)
+        self.sync_check = self._make_check(tr("Match speech to the active keyboard layout"))
+        self.sync_check.setChecked(config.get("follow_keyboard"))
+        c1.body_layout.addWidget(self.sync_check)
+        c1.body_layout.addWidget(self._make_label(tr("Favorite languages (check and drag to reorder)")))
+        self.favorites = QListWidget()
+        self.favorites.setDragDropMode(QAbstractItemView.InternalMove)
+        self.favorites.setFixedHeight(110)
+        favorites = config.get("favorites")
+        for code in dict.fromkeys([*favorites, *SPEECH_LANGUAGES]):
+            item = QListWidgetItem(SPEECH_LANGUAGES[code], self.favorites)
+            item.setData(Qt.UserRole, code)
+            item.setFlags((item.flags() | Qt.ItemIsUserCheckable) & ~Qt.ItemIsDropEnabled)
+            item.setCheckState(Qt.Checked if code in favorites else Qt.Unchecked)
+        c1.body_layout.addWidget(self.favorites)
         bl.addWidget(c1)
 
         # ---- کارت ۲: Streaming ----
-        c2 = SectionCard("سرعت و پایان ضبط")
-        hint = QLabel("در حالت زنده، فارسی و انگلیسی روی دستگاه پردازش می‌شوند و کلمات حین صحبت درج می‌شوند. سایر زبان‌ها آنلاین هستند. حالت کامل تا ۴۵ ثانیه ضبط می‌کند و پس از توقف می‌فرستد.")
+        c2 = SectionCard(tr('Recognition and recording'))
+        hint = QLabel(tr('Live mode types Persian and English on this device. Other languages use online recognition. Complete mode sends up to 45 seconds of speech after recording stops.'))
         hint.setObjectName("SettingsHint")
         hint.setFont(get_font(11)); hint.setWordWrap(True)
         c2.body_layout.addWidget(hint)
 
         row_mode = QHBoxLayout()
-        row_mode.addWidget(self._make_label("حالت تشخیص"))
+        row_mode.addWidget(self._make_label(tr('Recognition mode')))
         self.mode_combo = self._make_combo()
-        self.mode_combo.addItem("زنده و آفلاین (فارسی و انگلیسی)؛ سایر زبان‌ها آنلاین", "live")
-        self.mode_combo.addItem("زنده با مدل سبک فارسی", "live_fast")
-        self.mode_combo.addItem("آنلاین پس از هر عبارت", "cloud")
-        self.mode_combo.addItem("کامل پس از پایان ضبط", "complete")
+        self.mode_combo.addItem(tr('Live (Persian and English offline)'), "live")
+        self.mode_combo.addItem(tr('Live with compact Persian model'), "live_fast")
+        self.mode_combo.addItem(tr('Online after each phrase'), "cloud")
+        self.mode_combo.addItem(tr('Complete after recording'), "complete")
         row_mode.addWidget(self.mode_combo)
         c2.body_layout.addLayout(row_mode)
 
-        row_ch = QHBoxLayout(); row_ch.addWidget(self._make_label("زمان ترجیحی هر عبارت"))
-        self.chunk_lbl = QLabel("۳ ثانیه")
+        row_ch = QHBoxLayout(); row_ch.addWidget(self._make_label(tr('Preferred phrase length')))
+        self.chunk_lbl = QLabel(tr('3 seconds'))
         self.chunk_lbl.setObjectName("ChunkLbl")
         self.chunk_slider = QSlider(Qt.Orientation.Horizontal)
         self.chunk_slider.setRange(10, 60)
-        self.chunk_slider.valueChanged.connect(lambda v: self.chunk_lbl.setText(f"{'%.1f' % (v/10)} ثانیه"))
+        self.chunk_slider.valueChanged.connect(lambda v: self.chunk_lbl.setText(tr('{} seconds').format('%.1f' % (v / 10))))
         def update_chunk_slider():
             mode = self.mode_combo.currentData()
             from ..core.live import LIVE_MODELS
@@ -592,34 +616,40 @@ QPushButton#RecordHotkeyBtn:hover {{
         row_ch.addWidget(self.chunk_slider); row_ch.addWidget(self.chunk_lbl)
         c2.body_layout.addLayout(row_ch)
 
-        self.auto_stop_check = self._make_check("توقف خودکار ضبط پس از سکوت")
+        self.auto_stop_check = self._make_check(tr('Stop recording after silence'))
         c2.body_layout.addWidget(self.auto_stop_check)
 
-        row_s = QHBoxLayout(); row_s.addWidget(self._make_label("مدت سکوت:"))
-        self.silence_lbl = QLabel("۰.۸ ثانیه")
+        row_s = QHBoxLayout(); row_s.addWidget(self._make_label(tr('Silence duration')))
+        self.silence_lbl = QLabel(tr('0.8 seconds'))
         self.silence_lbl.setObjectName("SilenceLbl")
         self.silence_slider = QSlider(Qt.Orientation.Horizontal)
         self.silence_slider.setRange(8, 40)
-        self.silence_slider.valueChanged.connect(lambda v: self.silence_lbl.setText(f"{'%.1f' % (v/10)} ثانیه"))
+        self.silence_slider.valueChanged.connect(lambda v: self.silence_lbl.setText(tr('{} seconds').format('%.1f' % (v / 10))))
         row_s.addWidget(self.silence_slider); row_s.addWidget(self.silence_lbl)
         c2.body_layout.addLayout(row_s)
         bl.addWidget(c2)
 
         # ---- کارت ۳: میانبر ----
-        c3 = SectionCard("⌨ کلید میانبر سراسری")
+        c3 = SectionCard(tr('Global shortcuts'))
 
-        hk_hint = QLabel("برای تعریف میانبر، روی دکمه 'تغییر' کلیک کنید سپس کلیدهای دلخواه را فشار دهید.")
+        hk_hint = QLabel(tr('Choose Change, then press the desired keys.'))
         hk_hint.setObjectName("SettingsHint")
         hk_hint.setFont(get_font(11))
         hk_hint.setWordWrap(True)
         c3.body_layout.addWidget(hk_hint)
 
         row_hk = QHBoxLayout()
-        row_hk.addWidget(self._make_label("کلید میانبر:"))
+        row_hk.addWidget(self._make_label(tr('Toggle dictation')))
         self.hotkey_recorder = HotkeyRecorderWidget()
         self.hotkey_recorder.hotkey_changed.connect(self._validate_hotkey_recorder)
         row_hk.addWidget(self.hotkey_recorder, 1)
         c3.body_layout.addLayout(row_hk)
+        toggle_controls = QHBoxLayout()
+        for label, value in [(tr("Clear"), ""), (tr("Default"), "ctrl+alt+v")]:
+            control = self._make_btn(label)
+            control.clicked.connect(lambda checked=False, keys=value: self.hotkey_recorder.set_hotkey(keys))
+            toggle_controls.addWidget(control)
+        c3.body_layout.addLayout(toggle_controls)
 
         self.hotkey_warn = QLabel("")
         self.hotkey_warn.setObjectName("HotkeyWarn")
@@ -627,43 +657,67 @@ QPushButton#RecordHotkeyBtn:hover {{
         self.hotkey_warn.setWordWrap(True)
         c3.body_layout.addWidget(self.hotkey_warn)
 
-        row_inj = QHBoxLayout(); row_inj.addWidget(self._make_label("روش درج متن:"))
+        row_inj = QHBoxLayout(); row_inj.addWidget(self._make_label(tr('Text insertion')))
         self.inject_combo = self._make_combo()
-        self.inject_combo.addItem("درج یک‌جای عبارت در پنجره مقصد", "direct")
-        self.inject_combo.addItem("تایپ یونیکد بدون استفاده از کلیپ‌بورد", "unicode")
-        self.inject_combo.addItem("فقط کپی متن در کلیپ‌بورد", "clipboard")
+        self.inject_combo.addItem(tr('Insert in the focused field'), "direct")
+        self.inject_combo.addItem(tr('Type Unicode without the clipboard'), "unicode")
+        self.inject_combo.addItem(tr('Copy to clipboard only'), "clipboard")
         row_inj.addWidget(self.inject_combo); c3.body_layout.addLayout(row_inj)
+        self.shortcuts = dict(config.get("shortcuts"))
+        self.action_combo = self._make_combo()
+        for action, label in [("next", tr("Next favorite language")), ("cancel", tr("Cancel dictation")),
+                              ("widget", tr("Toggle widget")), ("copy", tr("Copy last dictation")), *SPEECH_LANGUAGES.items()]:
+            self.action_combo.addItem(label, action)
+        c3.body_layout.addWidget(self.action_combo)
+        self.action_keys = HotkeyRecorderWidget()
+        def display_shortcut():
+            self.action_keys.set_hotkey(self.shortcuts.get(self.action_combo.currentData(), ""))
+        def assign(value):
+            self.shortcuts[self.action_combo.currentData()] = value
+            display_shortcut()
+        self.action_combo.currentIndexChanged.connect(display_shortcut)
+        self.action_keys.hotkey_changed.connect(assign)
+        display_shortcut()
+        c3.body_layout.addWidget(self.action_keys)
+        controls = QHBoxLayout()
+        for label, fn in [(tr("Clear"), lambda: assign("")),
+                          (tr("Default"), lambda: assign("ctrl+alt+l" if self.action_combo.currentData()=="next" else ""))]:
+            button = self._make_btn(label)
+            button.clicked.connect(fn)
+            controls.addWidget(button)
+        c3.body_layout.addLayout(controls)
+        c3.body_layout.addWidget(self._make_label(tr("Cancel keeps text already inserted.")))
         bl.addWidget(c3)
 
         # ---- کارت ۴: ظاهر و سیستم ----
-        c4 = SectionCard("🎨 ظاهر و سیستم")
-        row_th = QHBoxLayout(); row_th.addWidget(self._make_label("تم رنگی:"))
+        c4 = SectionCard(tr('Appearance and system'))
+        row_th = QHBoxLayout(); row_th.addWidget(self._make_label(tr('Theme')))
         self.theme_combo = self._make_combo()
-        self.theme_combo.addItem("🌗 پیروی از تنظیمات ویندوز (پیشنهادی)", "system")
-        self.theme_combo.addItem("🌑 تاریک (Dark)", "dark")
-        self.theme_combo.addItem("🌕 روشن (Light)", "light")
+        self.theme_combo.addItem(tr('Follow Windows'), "system")
+        self.theme_combo.addItem(tr('Dark'), "dark")
+        self.theme_combo.addItem(tr('Light'), "light")
         self.theme_combo.currentIndexChanged.connect(self._on_theme_selection_changed)
         row_th.addWidget(self.theme_combo); c4.body_layout.addLayout(row_th)
 
-        self.sounds_check = self._make_check("افکت صوتی هنگام شروع/پایان ضبط")
-        self.autostart_check = self._make_check("اجرای خودکار با روشن شدن ویندوز")
-        self.update_on_start_check = self._make_check("بررسی بروزرسانی هنگام راه‌اندازی (پیش‌فرض: فعال)")
+        self.sounds_check = self._make_check(tr('Play recording sounds'))
+        self.autostart_check = self._make_check(tr('Start with Windows'))
+        self.update_on_start_check = self._make_check(tr('Check for updates at startup'))
         c4.body_layout.addWidget(self.sounds_check)
         c4.body_layout.addWidget(self.autostart_check)
         c4.body_layout.addWidget(self.update_on_start_check)
         bl.addWidget(c4)
 
         # ---- کارت ۵: بروزرسانی ----
-        c5 = SectionCard("🔄 بروزرسانی برنامه")
-        self.update_status_lbl = QLabel(f"نسخه فعلی: v{__version__}")
+        c5 = SectionCard(tr('Updates'))
+        self.update_status_lbl = QLabel(tr('Current version: v{}').format(__version__))
         self.update_status_lbl.setFont(get_font(12))
         self.update_status_lbl.setWordWrap(True)
         c5.body_layout.addWidget(self.update_status_lbl)
 
         upd_row = QHBoxLayout()
-        self.check_update_btn = self._make_btn("بررسی بروزرسانی")
+        self.check_update_btn = self._make_btn(tr('Check for updates'))
         self.check_update_btn.clicked.connect(self._manual_check_update)
-        self.download_update_btn = self._make_btn("دریافت از گیت‌هاب", primary=True)
+        self.download_update_btn = self._make_btn(tr('Download from GitHub'), primary=True)
         self.download_update_btn.setVisible(False)
         self.download_update_btn.clicked.connect(
             lambda: QDesktopServices.openUrl(QUrl(f"{__github_url__}/releases/latest"))
@@ -673,9 +727,12 @@ QPushButton#RecordHotkeyBtn:hover {{
         upd_row.addStretch()
         c5.body_layout.addLayout(upd_row)
 
-        gh_btn = self._make_btn("صفحه GitHub ↗")
+        gh_btn = self._make_btn(tr('GitHub ↗'))
         gh_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(__github_url__)))
         c5.body_layout.addWidget(gh_btn)
+        about = self._make_btn(tr("About"))
+        about.clicked.connect(lambda: show_about(self))
+        c5.body_layout.addWidget(about)
         bl.addWidget(c5)
 
         bl.addStretch()
@@ -690,10 +747,10 @@ QPushButton#RecordHotkeyBtn:hover {{
         fl.setSpacing(8)
         fl.addStretch()
 
-        cancel_btn = self._make_btn("انصراف")
+        cancel_btn = self._make_btn(tr('Cancel'))
         cancel_btn.clicked.connect(self.reject)
 
-        save_btn = self._make_btn("ذخیره تنظیمات", primary=True)
+        save_btn = self._make_btn(tr('Save settings'), primary=True)
         save_btn.clicked.connect(self._save_values)
 
         fl.addWidget(cancel_btn)
@@ -702,7 +759,7 @@ QPushButton#RecordHotkeyBtn:hover {{
 
     def _fill_microphones(self):
         self.mic_combo.clear()
-        self.mic_combo.addItem("میکروفون پیش‌فرض ویندوز", None)
+        self.mic_combo.addItem(tr('Default Windows microphone'), None)
         for dev in get_input_devices():
             self.mic_combo.addItem(dev["name"], dev["index"])
 
@@ -711,8 +768,7 @@ QPushButton#RecordHotkeyBtn:hover {{
         normalized = hotkey.strip().lower().replace(" ", "")
         if normalized in RESERVED_HOTKEYS:
             self.hotkey_warn.setText(
-                f"⚠ این کلید ({hotkey.strip()}) توسط ویندوز رزرو شده است."
-                "لطفاً ترکیب دیگری مانند Ctrl+Alt+V یا F8 انتخاب کنید."
+                tr('{} is reserved. Choose another shortcut.').format(hotkey.strip())
             )
         else:
             self.hotkey_warn.setText("")
@@ -751,29 +807,41 @@ QPushButton#RecordHotkeyBtn:hover {{
 
     def _save_values(self):
         hotkey = self.hotkey_recorder.get_hotkey().strip().lower()
-        if not hotkey:
-            QMessageBox.warning(self, "خطا", "لطفاً ابتدا کلید میانبر را تعریف کنید.")
-            return
         if hotkey.replace(" ", "") in RESERVED_HOTKEYS:
-            QMessageBox.warning(self, "کلید رزرو شده",
-                f"کلید «{hotkey}» توسط ویندوز رزرو شده است.\n"
-                "لطفاً ترکیب دیگری انتخاب کنید.")
+            QMessageBox.warning(self, tr('Reserved shortcut'),
+                tr('Windows reserves {}. Choose another shortcut.').format(hotkey))
             return
 
         proxy = self.proxy_edit.text().strip()
         if not valid_proxy(proxy):
-            QMessageBox.warning(self, "نشانی پروکسی", "نشانی کامل مانند http://127.0.0.1:10809 را وارد کنید.")
+            QMessageBox.warning(self, tr('Proxy address'), tr('Enter a complete address such as http://127.0.0.1:10809.'))
             return
         try:
-            parse_hotkey(hotkey)
+            if hotkey:
+                parse_hotkey(hotkey)
         except ValueError:
-            QMessageBox.warning(self, "میانبر", "یک کلید F1 تا F12 یا ترکیبی مثل Ctrl+Alt+V انتخاب کنید.")
+            QMessageBox.warning(self, tr('Shortcut'), tr('Choose a function key or a combination such as Ctrl+Alt+V.'))
             return
+        favorites = [self.favorites.item(i).data(Qt.UserRole) for i in range(self.favorites.count())
+                     if self.favorites.item(i).checkState() == Qt.Checked]
+        if not favorites:
+            QMessageBox.warning(self, tr("Speech language"), tr("Select at least one favorite."))
+            return
+        if self.configure_shortcuts:
+            keys = {"toggle": hotkey, **self.shortcuts}
+            failed = next((k for k, v in keys.items() if v in RESERVED_HOTKEYS), None)
+            failed = failed or self.configure_shortcuts(keys)
+            if failed:
+                label = self.action_combo.itemText(self.action_combo.findData(failed)) or tr("Toggle dictation")
+                QMessageBox.warning(self, tr("Shortcut"), tr("Shortcut unavailable: {}").format(label))
+                return
         if self._register_hotkey and not self._register_hotkey(hotkey):
-            QMessageBox.warning(self, "میانبر", "ویندوز این میانبر را ثبت نکرد. ترکیب دیگری انتخاب کنید.")
+            QMessageBox.warning(self, tr('Shortcut'), tr('Windows could not register this shortcut. Choose another.'))
             return
 
         config.update({
+            "ui_language": self.interface_combo.currentData(), "favorites": favorites,
+            "follow_keyboard": self.sync_check.isChecked(), "shortcuts": self.shortcuts,
             "language": self.lang_combo.currentData(),
             "microphone_index": self.mic_combo.currentData(),
             "microphone_name": self.mic_combo.currentText() if self.mic_combo.currentIndex() else "",
@@ -798,8 +866,8 @@ QPushButton#RecordHotkeyBtn:hover {{
 
     def _manual_check_update(self):
         self.check_update_btn.setEnabled(False)
-        self.check_update_btn.setText("در حال بررسی...")
-        self.update_status_lbl.setText("در حال اتصال به GitHub...")
+        self.check_update_btn.setText(tr('Checking…'))
+        self.update_status_lbl.setText(tr('Connecting to GitHub…'))
         self.download_update_btn.setVisible(False)
 
         Thread(target=lambda: self.update_checked.emit(check_for_updates()), daemon=True).start()
@@ -807,19 +875,19 @@ QPushButton#RecordHotkeyBtn:hover {{
     @Slot(object)
     def _on_update_result(self, result: UpdateResult):
         self.check_update_btn.setEnabled(True)
-        self.check_update_btn.setText("بررسی بروزرسانی")
+        self.check_update_btn.setText(tr('Check for updates'))
 
         if result.error:
             self.update_status_lbl.setText(f"⚠ {result.error}")
         elif result.has_update:
             notes = result.release_notes[:200] + "..." if len(result.release_notes) > 200 else result.release_notes
             self.update_status_lbl.setText(
-                f"✨ نسخه جدید {result.latest_version} موجود است!\n\n{notes}"
+                tr('Version {} is available.\n\n{}').format(result.latest_version, notes)
             )
             self.download_update_btn.show()
         else:
             self.update_status_lbl.setText(
-                f"✓ برنامه به‌روز است (نسخه فعلی: v{__version__})"
+                tr('Up to date (v{})').format(__version__)
             )
 
     def notify_update_available(self, result: UpdateResult):

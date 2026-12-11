@@ -1,3 +1,4 @@
+from app.i18n import tr
 """
 ماژول بررسی بروزرسانی خودکار — استاندارد برنامه‌های جهانی.
 در پس‌زمینه هنگام اجرا بررسی می‌کند، و امکان بررسی دستی از تنظیمات نیز دارد.
@@ -36,7 +37,7 @@ def check_for_updates(timeout: int = 8) -> UpdateResult:
 
         tag = data.get("tag_name", "").lstrip("v")
         if not tag:
-            return UpdateResult(False, error="نسخه نامعتبر در پاسخ API")
+            return UpdateResult(False, error=tr('Invalid version in the server response.'))
 
         latest = Version(tag)
         current = Version(__version__)
@@ -71,14 +72,14 @@ def check_for_updates(timeout: int = 8) -> UpdateResult:
 
     except urllib.error.HTTPError as e:
         if e.code == 404:
-            return UpdateResult(False, error="هنوز هیچ نسخه‌ای منتشر نشده است.")
-        return UpdateResult(False, error=f"خطای HTTP: {e.code}")
+            return UpdateResult(False, error=tr('No releases available.'))
+        return UpdateResult(False, error=tr('HTTP error {}').format(e.code))
 
     except urllib.error.URLError:
-        return UpdateResult(False, error="عدم اتصال به اینترنت. بروزرسانی امکان‌پذیر نیست.")
+        return UpdateResult(False, error=tr('Unable to connect for updates.'))
 
     except Exception as e:
-        return UpdateResult(False, error=f"خطای غیرمنتظره: {e}")
+        return UpdateResult(False, error=tr('Unexpected error: {}').format(e))
 
 
 def check_updates_background(on_update_available=None, delay_seconds: float = 5.0):

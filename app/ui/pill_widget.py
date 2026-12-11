@@ -1,3 +1,4 @@
+from app.i18n import tr
 import ctypes
 import math
 from PySide6.QtCore import (
@@ -287,8 +288,8 @@ class FloatingPillWidget(QWidget):
         self.settings_btn.setFixedSize(28, 28)
         self.settings_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.settings_btn.setFont(get_font(13))
-        self.settings_btn.setToolTip("تنظیمات")
-        self.settings_btn.setAccessibleName("تنظیمات")
+        self.settings_btn.setToolTip(tr('Settings'))
+        self.settings_btn.setAccessibleName(tr('Settings'))
         self.settings_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # NoFocus
         self.settings_btn.clicked.connect(self.open_settings_requested.emit)
         right_layout.addWidget(self.settings_btn)
@@ -299,8 +300,8 @@ class FloatingPillWidget(QWidget):
         self.hide_btn.setFixedSize(24, 24)
         self.hide_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.hide_btn.setFont(get_font(11))
-        self.hide_btn.setToolTip("مخفی کردن ویجت (برنامه در کنار ساعت فعال است)")
-        self.hide_btn.setAccessibleName("پنهان کردن ویجت")
+        self.hide_btn.setToolTip(tr('Hide widget (keep running in the tray)'))
+        self.hide_btn.setAccessibleName(tr('Hide widget'))
         self.hide_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # NoFocus
         self.hide_btn.clicked.connect(self.hide)
         right_layout.addWidget(self.hide_btn)
@@ -310,7 +311,7 @@ class FloatingPillWidget(QWidget):
     def _get_idle_text(self) -> str:
         hk = config.get("hotkey", "ctrl+alt+v").upper()
         # استفاده از علائم جهت‌دار BiDi تا کلمات انگلیسی و فارسی قاطی نشوند
-        return f"آماده تایپ • \u200E{hk}\u200E"
+        return tr('Ready · {}').format(hk) if hk else tr('Ready')
 
     def update_theme(self):
         """به‌روزرسانی کامل استایل‌های ویجت بر اساس تم فعال (Dark یا Light)."""
@@ -415,7 +416,7 @@ class FloatingPillWidget(QWidget):
     def _show_preview(self, text):
         if self.engine.state == SpeechState.LISTENING:
             self.status_label.setText(self.status_label.fontMetrics().elidedText(
-                text or "در حال گوش دادن…", Qt.TextElideMode.ElideLeft, self.status_label.width()))
+                text or tr('Listening…'), Qt.TextElideMode.ElideLeft, self.status_label.width()))
             self.status_label.setToolTip(text)
 
     def _on_hotkey_triggered(self):
@@ -425,27 +426,27 @@ class FloatingPillWidget(QWidget):
     def _update_state_ui(self, state: str, message: str):
         self.mic_btn.set_state(state)
         self.wave_widget.set_state(state)
-        self.mic_btn.setToolTip("توقف ضبط" if state == SpeechState.LISTENING else "تایپ صوتی")
+        self.mic_btn.setToolTip(tr('Stop recording') if state == SpeechState.LISTENING else tr('Dictate'))
         self.status_label.setToolTip(message)
         c = self._colors if self._colors else get_colors(self._current_theme_name)
 
         if state == SpeechState.LISTENING:
-            self.status_label.setText("در حال گوش دادن...")
+            self.status_label.setText(tr('Listening…'))
             self.status_label.setStyleSheet(f"color: {c['mic_listening']}; font-weight: bold;")
             if not self.isVisible():
                 self.show()
 
         elif state == SpeechState.TRANSCRIBING:
-            self.status_label.setText("تکمیل دیکته…")
+            self.status_label.setText(tr('Finishing dictation…'))
             self.status_label.setStyleSheet(f"color: {c['mic_transcribing']}; font-weight: bold;")
 
         elif state == SpeechState.SUCCESS:
-            self.status_label.setText("✓ ثبت شد")
+            self.status_label.setText(tr('Text inserted'))
             self.status_label.setStyleSheet(f"color: {c['mic_success']}; font-weight: bold;")
 
         elif state == SpeechState.ERROR:
             self.status_label.setText(self.status_label.fontMetrics().elidedText(
-                message or "خطا در تایپ صوتی", Qt.TextElideMode.ElideRight,
+                message or tr('Dictation error'), Qt.TextElideMode.ElideRight,
                 self.status_label.width(),
             ))
             self.status_label.setStyleSheet(f"color: {c['mic_error']};")
@@ -459,25 +460,25 @@ class FloatingPillWidget(QWidget):
 
     def refresh_language(self):
         code = config.get("language")
-        self.lang_btn.setText(code)
-        self.lang_btn.setToolTip(language_name(code))
-        self.lang_btn.setAccessibleName("زبان گفتار")
+        current = self.engine.recording_language
+        pending = current and current != code
+        self.lang_btn.setText(("→" if pending else "") + code)
+        from ..core.live import LIVE_MODELS
+        boundary = current in LIVE_MODELS and code in LIVE_MODELS and config.get("recognition_mode") in ("live", "live_fast")
+        label = tr("Next phrase") if boundary else tr("Next recording")
+        self.lang_btn.setToolTip((label + " · " if pending else "") + language_name(code))
+        self.lang_btn.setAccessibleName(tr('Speech language'))
 
     def _on_toggle_language(self):
         menu = QMenu(self)
-        current = config.get("language")
-        choices = {}
-        for code, name in SPEECH_LANGUAGES.items():
-            action = menu.addAction(name)
-            action.setCheckable(True)
-            action.setChecked(code == current)
-            choices[action] = code
-        selected = menu.exec(self.lang_btn.mapToGlobal(self.lang_btn.rect().bottomLeft()))
-        menu.deleteLater()
-        if selected in choices:
-            config.set("language", choices[selected])
+        from .language_menu import populate_languages
+        def select(code):
+            config.set("language", code)
             self.refresh_language()
             self.language_changed.emit()
+        populate_languages(menu, select)
+        menu.exec(self.lang_btn.mapToGlobal(self.lang_btn.rect().bottomLeft()))
+        menu.deleteLater()
 
     def _restore_position(self):
         x = config.get("widget_x", -1)

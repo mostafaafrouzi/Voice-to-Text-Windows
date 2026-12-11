@@ -8,6 +8,10 @@ from urllib.parse import urlsplit
 from .languages import SPEECH_LANGUAGES
 
 DEFAULT_CONFIG = {
+    "ui_language": "system",
+    "follow_keyboard": False,
+    "favorites": ["fa-IR", "en-US"],
+    "shortcuts": {"next": "ctrl+alt+l"},
     "language": "fa-IR",
     "hotkey": "ctrl+alt+v",
     "microphone_index": None,
@@ -70,6 +74,15 @@ class ConfigManager:
                                     self._data[key] = value
                             elif type(value) is type(default):
                                 self._data[key] = value
+                        if "ui_language" not in user_data:
+                            self._data["ui_language"] = "fa"
+                        favorites = self._data["favorites"]
+                        self._data["favorites"] = list(dict.fromkeys(
+                            code for code in favorites if isinstance(code, str) and code in SPEECH_LANGUAGES
+                        )) or ["fa-IR", "en-US"]
+                        supported = {"next", "cancel", "widget", "copy", *SPEECH_LANGUAGES}
+                        self._data["shortcuts"] = {key: value for key, value in self._data["shortcuts"].items()
+                                                   if key in supported and isinstance(value, str)}
                         if self._data["language"] not in SPEECH_LANGUAGES:
                             self._data["language"] = DEFAULT_CONFIG["language"]
                         if self._data["recognition_mode"] not in ("live", "live_fast", "cloud", "complete"):

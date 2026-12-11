@@ -71,7 +71,7 @@ def capture_target():
         return None
     name = ctypes.create_unicode_buffer(256)
     user32.GetClassNameW(hwnd, name, len(name))
-    if name.value in {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}:
+    if name.value in {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland"}:
         return None
     info = GUITHREADINFO(cbSize=ctypes.sizeof(GUITHREADINFO))
     if not user32.GetGUIThreadInfo(thread, ctypes.byref(info)) or not info.hwndFocus:

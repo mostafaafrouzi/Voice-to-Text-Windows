@@ -1,3 +1,4 @@
+from app.i18n import tr
 import io
 import threading
 import wave
@@ -85,7 +86,7 @@ class StreamingAudioRecorder:
                     matching = [item["index"] for item in get_input_devices() if item["name"] == device_name]
                     if device_index not in matching:
                         if len(matching) != 1:
-                            error = "میکروفون انتخاب‌شده در دسترس نیست"
+                            error = tr('The selected microphone is unavailable.')
                             return
                         device_index = matching[0]
                 with self._open_stream(device_index) as stream:
@@ -93,7 +94,7 @@ class StreamingAudioRecorder:
         except RecorderError as exc:
             error = str(exc)
         except Exception:
-            error = "ورودی صدا قطع شد یا در دسترس نیست"
+            error = tr('Microphone disconnected or unavailable.')
         finally:
             self._on_level(0.0)
             self._on_finished(error)

@@ -51,3 +51,41 @@ def test_final_transcript_without_timestamps_survives():
         decoder._emit([word("سلام", 0.1, 0.4)], False)
         decoder._final(json.dumps({"text": "سلام دنیا"}))
         assert written == ["سلام", "دنیا"]
+
+
+def test_retimed_words_are_not_repeated_but_spoken_repetitions_survive():
+    with patch("vosk.KaldiRecognizer"), patch("app.core.live.load_model"):
+        written = []
+        decoder = LiveDecoder("fa-IR", lambda _: None, written.append)
+        decoder._emit([word("بله", 0, 0.3)], False)
+        decoder._emit([word("بله", 0, 0.9)], False)
+        decoder._final(json.dumps({"result": [word("بله", 0, 0.6), word("بله", 0.6, 0.9)]}))
+        assert written == ["بله", "بله"]
+
+
+def test_uncertain_persian_tail_waits_for_revision():
+    with patch("vosk.KaldiRecognizer"), patch("app.core.live.load_model"):
+        written = []
+        decoder = LiveDecoder("fa-IR", lambda _: None, written.append)
+        first = word("سلام", 0, 0.4)
+        decoder._emit([first, dict(word("دریا", 0.4, 0.9), conf=0.5)], False)
+        assert written == ["سلام"]
+        decoder._final(json.dumps({"result": [first, word("دنیا", 0.4, 0.9)]}))
+        assert written == ["سلام", "دنیا"]
+
+
+def test_first_word_waits_for_agreement_and_resets_at_phrase_boundary():
+    with patch("vosk.KaldiRecognizer") as factory, patch("app.core.live.load_model"):
+        rec = factory.return_value
+        rec.AcceptWaveform.return_value = False
+        written = []
+        decoder = LiveDecoder("fa-IR", lambda _: None, written.append)
+        for draft in ["می روم"] * 8 + ["سالم باش"] * 4 + ["سلام دنیا"] * 6:
+            rec.PartialResult.return_value = json.dumps({"partial": draft})
+            decoder.feed(bytes(2560))
+        assert written == []
+        decoder.feed(bytes(2560))
+        assert written == ["سلام"]
+        decoder._final(json.dumps({"text": "سلام دنیا"}))
+        decoder.feed(bytes(2560))
+        assert written == ["سلام", "دنیا"]

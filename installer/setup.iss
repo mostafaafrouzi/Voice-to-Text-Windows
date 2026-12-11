@@ -6,7 +6,7 @@
 #endif
 #define AppName "Voice-to-Text Windows"
 #ifndef AppVersion
-  #define AppVersion "2.4.2"
+  #define AppVersion "2.5.1"
 #endif
 #define AppPublisher "Mostafa Afrouzi"
 #define AppURL "https://github.com/mostafaafrouzi/Voice-to-Text-Windows"
