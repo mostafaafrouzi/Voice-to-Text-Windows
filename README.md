@@ -10,7 +10,7 @@ A Windows desktop app for dictation. Press a global shortcut to start speaking. 
 
 ![English settings with keyboard layout following and favorite languages](docs/screenshots/settings-en.png)
 
-These screenshots show the 2.5.0 development build. The download link opens the latest published release.
+Version 2.5.1 starts inserting Persian words sooner and reduces duplicate words when the recognizer revises its timing.
 
 ## Install and dictate
 
@@ -21,7 +21,7 @@ These screenshots show the 2.5.0 development build. The download link opens the 
 
 The x64 installer targets Windows 10 version 1809 and later. Windows 10 installation and upgrade still need verification. Packaged builds include Python. A microphone is required for dictation.
 
-## Languages, shortcuts and tray controls in 2.5.0
+## Languages, shortcuts and tray controls
 
 - Left-click the tray microphone to start or finish. The filled microphone indicates recording. Right-click for languages, settings, About and transcript actions.
 - Press `Ctrl+Alt+V` to dictate or `Ctrl+Alt+L` to cycle through favorites. In Settings, check and drag languages into your preferred order. You can also assign shortcuts for individual languages, cancellation, copying and showing or hiding the widget.
