@@ -71,7 +71,32 @@ def apply_global_theme(app: QApplication):
     app.setPalette(palette)
 
 
+def check_compatibility():
+    """Exercise the packaged Qt, PortAudio and Vosk binaries without recording."""
+    import sounddevice
+    from app.core.live import LiveDecoder
+
+    app = QApplication([sys.argv[0]])
+    load_fonts()
+    engine = SpeechEngine()
+    try:
+        widget = FloatingPillWidget(engine)
+        widget.winId()
+        app.processEvents()
+        sounddevice.query_hostapis()
+        for code in ("fa-IR", "en-US"):
+            decoder = LiveDecoder(code, lambda _: None, lambda _: None, compact=True)
+            decoder.feed(bytes(16000 * 2))
+            decoder.finish()
+    finally:
+        engine.close()
+
+
 def main():
+    if sys.argv[1:] == ["--check-compatibility"]:
+        check_compatibility()
+        return
+
     # شناسه یکتای نرم‌افزار برای شناسایی توسط تسک‌بار و تنظیمات ویندوز ۱۱
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MostafaAfrouzi.VoiceToTextWindows.App")

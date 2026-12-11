@@ -19,7 +19,7 @@ Version 2.5.1 starts inserting Persian words sooner and reduces duplicate words 
 3. Speak. Keep the cursor in the destination field as you dictate. Press the shortcut or click the microphone again to stop, then wait for the completion status.
 4. Use the tray menu to cancel a dictation, copy the latest transcript, show the widget, choose a spoken language, or open settings.
 
-The x64 installer targets Windows 10 version 1809 and later. Windows 10 installation and upgrade still need verification. Packaged builds include Python. A microphone is required for dictation.
+The installer targets Intel and AMD x64 PCs running Windows 10 version 1809 or later. Starting with 2.5.2, Windows 11 on ARM64 (including Snapdragon Surface devices) can install the x64 build through Windows emulation. Windows 10 on ARM and 32-bit Windows cannot run this build. Windows 10 installation and upgrade still need verification. Packaged builds include Python. A microphone is required for dictation.
 
 ## Languages, shortcuts and tray controls
 
@@ -75,6 +75,6 @@ python -m venv .venv
 .\.venv\Scripts\python.exe build_installer.py
 ```
 
-The portable bundle is built under `dist/VoiceToText/`. The optional installer build requires Inno Setup 6 and places the setup file in `dist/`.
+The portable bundle is built under `dist/VoiceToText/`. The optional installer build requires Inno Setup 6.3 or later and places the setup file in `dist/`.
 
 [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY.md)
