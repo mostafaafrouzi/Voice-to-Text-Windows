@@ -22,8 +22,6 @@ def find_iscc() -> str | None:
     common_paths = [
         r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
         r"C:\Program Files\Inno Setup 6\ISCC.exe",
-        r"C:\Program Files (x86)\Inno Setup 5\ISCC.exe",
-        r"C:\Program Files\Inno Setup 5\ISCC.exe",
         os.path.expandvars(r"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"),
     ]
     for p in common_paths:
@@ -54,7 +52,7 @@ def main():
     iscc = find_iscc()
     if not iscc:
         print("\n[WARNING] Inno Setup compiler (ISCC.exe) was not found on this machine.")
-        print("  - To build installer locally, please install Inno Setup 6: https://jrsoftware.org/isdl.php")
+        print("  - To build installer locally, please install Inno Setup 6.3 or later: https://jrsoftware.org/isdl.php")
         print("  - Note: GitHub Actions automatically builds both EXE and Setup Installer in the cloud on tag release.")
         sys.exit(1)
 

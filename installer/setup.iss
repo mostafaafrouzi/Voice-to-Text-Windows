@@ -6,7 +6,7 @@
 #endif
 #define AppName "Voice-to-Text Windows"
 #ifndef AppVersion
-  #define AppVersion "2.5.1"
+  #define AppVersion "2.5.2"
 #endif
 #define AppPublisher "Mostafa Afrouzi"
 #define AppURL "https://github.com/mostafaafrouzi/Voice-to-Text-Windows"
@@ -43,8 +43,8 @@ DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName} v{#AppVersion}
 MinVersion=10.0.17763
-ArchitecturesAllowed=x64os
-ArchitecturesInstallIn64BitMode=x64os
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
 CloseApplicationsFilter=*{#AppExeName}
 RestartApplications=no
