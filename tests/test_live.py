@@ -1,8 +1,13 @@
 import json
+import threading
+import time
 from unittest.mock import Mock, patch
 from app.config import DEFAULT_CONFIG
 from app.core.engine import StreamingSpeechEngine
-from app.core.live import LiveDecoder
+from app.core import live
+from app.core.audio_meter import RecorderError
+from app.core.live import LiveAudioRecorder, LiveDecoder
+import pytest
 
 
 def word(value, start, end):
@@ -89,3 +94,73 @@ def test_first_word_waits_for_agreement_and_resets_at_phrase_boundary():
         decoder._final(json.dumps({"text": "سلام دنیا"}))
         decoder.feed(bytes(2560))
         assert written == ["سلام", "دنیا"]
+
+
+def test_ambiguous_command_waits_for_the_next_word():
+    with patch("vosk.KaldiRecognizer"), patch("app.core.live.load_model"):
+        written = []
+        decoder = LiveDecoder("fa-IR", lambda _: None, written.append)
+        words = [word("سلام", 0, 0.3), word("نقطه", 0.3, 0.6), word("ضعف", 0.6, 0.9)]
+        decoder._emit(words[:2], False)
+        assert written == ["سلام"]
+        decoder._emit(words, False)
+        assert written == ["سلام", "نقطه ضعف"]
+
+
+class FakeStream:
+    samplerate = 16000
+    channels = 1
+
+    def __init__(self, reads, overflow_at=None):
+        self.reads, self.overflow_at, self.count, self.recorder = reads, overflow_at, 0, None
+
+    def read(self, size):
+        self.count += 1
+        if self.count >= self.reads:
+            self.recorder._stop.set()
+        time.sleep(0.001)
+        return bytes(size * 2), self.count == self.overflow_at
+
+
+def make_recorder(stream):
+    recorder = LiveAudioRecorder("fa-IR", Mock(), Mock(), on_level=Mock(), on_phrase_start=Mock(), on_finished=Mock())
+    stream.recorder = recorder
+    return recorder
+
+
+def test_lost_input_warns_after_recording_everything_else():
+    stream = FakeStream(20, overflow_at=5)
+    recorder = make_recorder(stream)
+    with patch("app.core.live.LiveDecoder") as decoder:
+        decoder.return_value.feed.return_value = False
+        with pytest.raises(RecorderError):
+            recorder._capture(stream, 1.2, False, 3)
+        assert decoder.return_value.feed.call_count == stream.count == 20
+        decoder.return_value.finish.assert_called_once()
+
+
+def test_cancel_does_not_wait_for_the_model():
+    release = threading.Event()
+    stream = FakeStream(10**9)
+    recorder = make_recorder(stream)
+    with patch("app.core.live.LiveDecoder", side_effect=lambda *_, **__: release.wait(10) and Mock()):
+        capture = threading.Thread(target=recorder._capture, args=(stream, 1.2, False, 3), daemon=True)
+        capture.start()
+        time.sleep(0.05)
+        recorder.stop(discard=True)
+        capture.join(2)
+        finished = not capture.is_alive()
+        release.set()
+    assert finished
+
+
+def test_simultaneous_recordings_load_a_model_once():
+    live._load_model.cache_clear()
+    with patch("vosk.Model", side_effect=lambda _: time.sleep(0.1) or object()) as model:
+        threads = [threading.Thread(target=live.load_model, args=("test",)) for _ in range(3)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert model.call_count == 1
+    live._load_model.cache_clear()

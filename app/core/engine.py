@@ -14,7 +14,8 @@ from .audio_meter import StreamingAudioRecorder
 from .live import LIVE_MODELS, LiveAudioRecorder
 from .injector import capture_target, inject_text
 from .sounds import play_cancel_sound, play_start_sound, play_stop_sound
-from .text_cleaner import clean_text
+from .network import proxy_opener
+from .text_cleaner import ZWNJ, clean_text, needs_half_space
 
 REQUEST_TIMEOUT = 8
 MAX_PENDING_CHUNKS = 12
@@ -80,11 +81,7 @@ class StreamingSpeechEngine:
             if self._closed or self._session is not None or self._recorder is not None:
                 return
             settings = config.all()
-            proxy = settings["proxy"].strip()
-            proxies = {"http": proxy, "https": proxy} if proxy else None
-            session = DictationSession(
-                settings, urllib.request.build_opener(urllib.request.ProxyHandler(proxies))
-            )
+            session = DictationSession(settings, proxy_opener(settings["proxy"]))
             self._session = session
             callbacks = dict(
                 on_level=lambda level: self._level(level),
@@ -128,16 +125,22 @@ class StreamingSpeechEngine:
             cleaned = clean_text(raw, language=settings["language"],
                                  enable_punctuation=settings["enable_persian_punctuation"],
                                  enable_half_space=settings["enable_half_space"],
-                                 persian_digits=settings["persian_digits"], capitalize=False)
+                                 persian_digits=settings["persian_digits"], capitalize=False,
+                                 previous=(session.live_pending or session.parts or [""])[-1])
             if not cleaned:
                 return
             if session.live_target is None:
                 session.live_target = target
             if session.live_target is None and settings["injection_method"] not in ("clipboard", "clipboard_only"):
-                session.live_pending.append(cleaned)
-                self._latest_text = " ".join(session.live_pending)
+                pending = "".join(session.live_pending)
+                session.live_pending.append(self._separator(session, pending, cleaned) + cleaned)
+                pending = "".join(session.live_pending)
+                self._latest_text = pending
+                if self.on_result:
+                    self.on_result(raw, cleaned)
                 return
             for part in session.live_pending:
+                part = part.lstrip(" " + ZWNJ)
                 self._write(session, session.live_target, part, part)
             session.live_pending.clear()
             self._write(session, session.live_target, raw, cleaned)
@@ -232,15 +235,22 @@ class StreamingSpeechEngine:
                     self._write(session, destination, raw, cleaned)
             self._finish_if_ready(session)
 
+    @staticmethod
+    def _separator(session, previous, cleaned):
+        if not previous or previous.endswith(("\n", "(", "«")) or cleaned[0] in "\n.،,؟!?؛:;)]»":
+            return ""
+        settings = session.settings
+        if settings["enable_half_space"] and settings["language"].startswith("fa") and needs_half_space(previous, cleaned):
+            return ZWNJ
+        return " "
+
     def _write(self, session, target, raw, cleaned):
         previous = session.parts[-1] if session.parts else ""
         if session.settings["language"].startswith("en") and (
             not previous or previous.endswith((".", "?", "!", "\n"))
         ):
             cleaned = cleaned[0].upper() + cleaned[1:]
-        separator = ""
-        if previous and not previous.endswith(("\n", "(", "«")) and cleaned[0] not in "\n.،,؟!?؛:;)]»":
-            separator = " "
+        separator = self._separator(session, previous, cleaned)
         same_target = target == session.last_target
         session.last_target = target
         session.parts.append(separator + cleaned)
@@ -261,9 +271,9 @@ class StreamingSpeechEngine:
 
     def _capture_finished(self, session, error):
         with self._lock:
-            self._recorder = None
             if session is not self._session:
-                return
+                return  # A cancelled recorder may finish after a new one has started.
+            self._recorder = None
             if session.live_pending:
                 session.error = tr('No destination field. Copy the text from the tray menu.')
             session.capture_done = True
@@ -296,6 +306,7 @@ class StreamingSpeechEngine:
             session, self._session = self._session, None
             if self._recorder is not None:
                 self._recorder.stop(discard=True)
+                self._recorder = None
             if session:
                 for future in tuple(session.futures):
                     future.cancel()

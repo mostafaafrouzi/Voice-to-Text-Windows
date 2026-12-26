@@ -9,7 +9,8 @@ from pathlib import Path
 import numpy as np
 
 from ..i18n import tr
-from .audio_meter import StreamingAudioRecorder
+from .audio_meter import RecorderError, StreamingAudioRecorder
+from .text_cleaner import AMBIGUOUS_COMMANDS
 
 LIVE_MODELS = {
     "fa-IR": "vosk-model-small-fa-0.42",
@@ -30,15 +31,25 @@ def selected_model(language, compact=False):
     return LIVE_MODELS[language]
 
 
-@lru_cache(maxsize=2)
+_model_lock = threading.Lock()
+
+
 def load_model(name):
+    # A new recording can start while a cancelled one is still loading the same model.
+    with _model_lock:
+        return _load_model(name)
+
+
+@lru_cache(maxsize=2)
+def _load_model(name):
     import vosk
     vosk.SetLogLevel(-1)
     path = Path(__file__).resolve().parents[2] / "assets" / "models" / name
     return vosk.Model(str(path))
 
 
-COMMAND_PREFIXES = {
+# Trailing words held until the next word or the end of the phrase settles their meaning.
+COMMAND_PREFIXES = AMBIGUOUS_COMMANDS | {
     "علامت", "سه", "دو", "برو", "خط", "سطر", "پرانتز", "گیومه", "می", "نمی",
     "question", "exclamation", "full", "new", "open", "close", "dot",
 }
@@ -159,6 +170,7 @@ class LiveAudioRecorder(StreamingAudioRecorder):
         blocks = queue.Queue(maxsize=750)  # Up to one minute during a cold model load.
         done = threading.Event()
         errors = []
+        lost_input = False
 
         def decode():
             try:
@@ -197,9 +209,7 @@ class LiveAudioRecorder(StreamingAudioRecorder):
         try:
             while not self._stop.is_set():
                 data, overflow = stream.read(size)
-                if overflow:
-                    errors.append(tr('Some microphone input was lost.'))
-                    break
+                lost_input |= overflow  # Keep recording and warn once at the end.
                 samples = np.frombuffer(data, dtype="<i2")
                 if stream.channels > 1:
                     samples = samples.reshape(-1, stream.channels).mean(axis=1).astype("<i2")
@@ -221,7 +231,10 @@ class LiveAudioRecorder(StreamingAudioRecorder):
                     break
         finally:
             done.set()
-            thread.join()
+            # A cancelled decoder discards its work; do not hold the microphone for a model load.
+            if not self._cancel.is_set():
+                thread.join()
+        if lost_input:
+            errors.append(tr('Some microphone input was lost.'))
         if errors:
-            from .audio_meter import RecorderError
             raise RecorderError(errors[0])

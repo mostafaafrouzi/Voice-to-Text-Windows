@@ -48,13 +48,13 @@ Recognition accuracy depends on the speaker, microphone, and vocabulary. The lar
 - **Direct insertion** writes into standard Windows edit controls at the caret and uses Unicode typing in browsers during live dictation. Online modes paste whole phrases and restore the previous plain-text clipboard. If the clipboard contains another format, the app uses Unicode input. You can also select Unicode input explicitly. If the foreground window or focused Windows control changes during recognition, retrieve the result with **Copy latest dictation** in the tray menu.
 - **Clipboard only** writes the cumulative transcript to the clipboard. Paste it manually after recording when using applications that do not accept direct input.
 
-Persian and English support spoken punctuation such as “comma”, “question mark”, and “new line”. Persian text can also use half-spaces and Persian digits.
+Persian and English support spoken punctuation such as “comma”, “question mark”, and “new line”. Words with an ordinary meaning, such as “period” in “trial period”, are kept as text; say “full stop” to always insert a period. Persian text can also use half-spaces and Persian digits.
 
 ## Troubleshooting
 
 - **No audio** — Check Windows microphone access for desktop apps and select the intended microphone in settings.
 - **Delayed transcription** — Online phrase requests start after a pause. After the preferred phrase duration, the app accepts a shorter pause. Long uninterrupted speech has a separate time limit. Network and service time add to the wait.
-- **Recognition unavailable** — Check whether the network can reach Google. If a proxy is required, enter its full address, such as `http://127.0.0.1:10809`, in settings.
+- **Recognition unavailable** — Check whether the network can reach Google. If a proxy is required, enter its full address, such as `http://127.0.0.1:10809`, in settings. Update checks use the same proxy.
 - **Text does not appear in a particular application** — Try regular Notepad, then use clipboard mode for the affected application. Windows can block input into applications running with higher privileges.
 - **The shortcut does not trigger** — Choose a key combination Windows can register. Other applications and Windows itself can reserve shortcuts.
 
