@@ -1,6 +1,6 @@
 # Voice-to-Text Windows
 
-A Windows desktop app for dictation. Press a global shortcut to start speaking. In the default Live mode, Persian and English are recognized on your PC. The floating widget shows draft words and the app inserts confirmed words into the focused text field. The bundled Vosk models work offline. Other languages use Google's online phrase recognition.
+A Windows desktop app for dictation. Press a global shortcut to start speaking. In the default Live mode, Persian and English are recognized on your PC. The app stays in the notification area; while you dictate, a small floating widget shows draft words. The app inserts confirmed words into the focused text field. The bundled Vosk models work offline. Other languages use Google's online phrase recognition.
 
 [Download the latest release](https://github.com/mostafaafrouzi/Voice-to-Text-Windows/releases/latest) · [فارسی](README.fa.md) · [Report an issue](https://github.com/mostafaafrouzi/Voice-to-Text-Windows/issues)
 
@@ -10,20 +10,28 @@ A Windows desktop app for dictation. Press a global shortcut to start speaking. 
 
 ![English settings with keyboard layout following and favorite languages](docs/screenshots/settings-en.png)
 
-Version 2.5.1 starts inserting Persian words sooner and reduces duplicate words when the recognizer revises its timing.
-
 ## Install and dictate
 
 1. Run `VoiceToText-Setup-vX.Y.Z.exe`, or extract the entire `VoiceToText-Portable.zip` archive and run `VoiceToText.exe` inside it.
-2. Place the text cursor in Notepad or another application. Press `Ctrl+Alt+V` or click the microphone on the floating widget.
-3. Speak. Keep the cursor in the destination field as you dictate. Press the shortcut or click the microphone again to stop, then wait for the completion status.
+2. Place the text cursor in Notepad or another application. Press `Ctrl+Alt+V` or left-click the app icon in the notification area. Windows may place the icon behind the `^` arrow; drag it onto the taskbar to keep it visible.
+3. Speak. Keep the cursor in the destination field as you dictate. Press the shortcut or click the icon again to stop, then wait until the icon turns gray. Recording also stops after a period of silence; you can change this in settings.
 4. Use the tray menu to cancel a dictation, copy the latest transcript, show the widget, choose a spoken language, or open settings.
 
 The installer targets Intel and AMD x64 PCs running Windows 10 version 1809 or later. Starting with 2.5.2, Windows 11 on ARM64 (including Snapdragon Surface devices) can install the x64 build through Windows emulation. Windows 10 on ARM and 32-bit Windows cannot run this build. Windows 10 installation and upgrade still need verification. Packaged builds include Python. A microphone is required for dictation.
 
 ## Languages, shortcuts and tray controls
 
-- Left-click the tray microphone to start or finish. The filled microphone indicates recording. Right-click for languages, settings, About and transcript actions.
+- Left-click the tray icon to start or finish. Right-click for languages, settings, About and transcript actions.
+
+  | Icon | State |
+  | :---: | --- |
+  | <img src="docs/screenshots/tray-idle.png" width="24" alt="Gray tile with a sound wave and text cursor"> | Off, ready to dictate |
+  | <img src="docs/screenshots/tray-listening.png" width="24" alt="Green tile with a sound wave"> | On, recording |
+  | <img src="docs/screenshots/tray-transcribing.png" width="24" alt="Orange tile with three dots"> | Finishing the text |
+  | <img src="docs/screenshots/tray-error.png" width="24" alt="Red tile with an exclamation mark"> | The last dictation had a problem |
+
+- The floating widget opens when a dictation starts and closes shortly after it ends. To keep it open, choose **Show widget** in the tray menu.
+- Turn on **Start with Windows** in settings or the tray menu to have the app start silently in the notification area.
 - Press `Ctrl+Alt+V` to dictate or `Ctrl+Alt+L` to cycle through favorites. In Settings, check and drag languages into your preferred order. You can also assign shortcuts for individual languages, cancellation, copying and showing or hiding the widget.
 - Enable keyboard layout matching to select a favorite language when the layout changes in the focused application. During offline Persian or English dictation, switching between these languages takes effect at a phrase boundary. Changes involving online recognition apply to the next recording.
 - Choose English, Persian or the Windows language for the interface. New installations use the Windows language when supported and otherwise English. Existing settings keep the Persian interface. The speech language is selected separately.
@@ -45,13 +53,14 @@ Recognition accuracy depends on the speaker, microphone, and vocabulary. The lar
 
 ## Text delivery
 
-- **Direct insertion** writes into standard Windows edit controls at the caret and uses Unicode typing in browsers during live dictation. Online modes paste whole phrases and restore the previous plain-text clipboard. If the clipboard contains another format, the app uses Unicode input. You can also select Unicode input explicitly. If the foreground window or focused Windows control changes during recognition, retrieve the result with **Copy latest dictation** in the tray menu.
+- **Direct insertion** writes into standard Windows edit controls at the caret and uses Unicode typing in browsers during live dictation. Online modes paste whole phrases and restore the previous plain-text clipboard. If the clipboard contains another format, the app uses Unicode input. You can also select Unicode input explicitly. If the foreground window or focused Windows control changes during recognition, retrieve the result with **Copy last dictation** in the tray menu.
 - **Clipboard only** writes the cumulative transcript to the clipboard. Paste it manually after recording when using applications that do not accept direct input.
 
 Persian and English support spoken punctuation such as “comma”, “question mark”, and “new line”. Words with an ordinary meaning, such as “period” in “trial period”, are kept as text; say “full stop” to always insert a period. Persian text can also use half-spaces and Persian digits.
 
 ## Troubleshooting
 
+- **The app seems not to open** — It runs in the notification area without a window. Look for its icon next to the clock or behind the `^` arrow.
 - **No audio** — Check Windows microphone access for desktop apps and select the intended microphone in settings.
 - **Delayed transcription** — Online phrase requests start after a pause. After the preferred phrase duration, the app accepts a shorter pause. Long uninterrupted speech has a separate time limit. Network and service time add to the wait.
 - **Recognition unavailable** — Check whether the network can reach Google. If a proxy is required, enter its full address, such as `http://127.0.0.1:10809`, in settings. Update checks use the same proxy.
@@ -60,7 +69,7 @@ Persian and English support spoken punctuation such as “comma”, “question 
 
 ## Privacy and connectivity
 
-Live Persian and English dictation runs on your PC. Online modes send captured phrases over HTTPS to Google for recognition. It keeps the latest transcript in memory for the tray copy action and writes neither recorded audio nor transcript to app files. The clipboard mode follows Windows clipboard history settings.
+Live Persian and English dictation runs on your PC. Online modes send captured phrases over HTTPS to Google for recognition. The app keeps the latest transcript in memory for the tray copy action and writes neither recorded audio nor transcript to app files. The clipboard mode follows Windows clipboard history settings.
 
 ## Run and build from source
 

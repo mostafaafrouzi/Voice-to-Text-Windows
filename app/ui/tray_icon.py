@@ -1,11 +1,11 @@
 from app.i18n import tr, direction
 from .language_menu import populate_languages
 from .about import show_about
-from .brand import tray_icon
+from .brand import tray_icon as status_icon
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
-from .theme import create_app_icon, get_check_icon_path
+from .theme import get_check_icon_path
 from .theme_manager import resolve_theme, get_colors
 from .fonts import load_fonts, get_font, FONT_FAMILY
 from ..config import config
@@ -27,7 +27,7 @@ class SystemTrayManager(QSystemTrayIcon):
     quit_requested = Signal()
 
     def __init__(self, parent=None):
-        super().__init__(create_app_icon(), parent)
+        super().__init__(status_icon("idle"), parent)
         self.setToolTip(tr('Voice-to-Text Windows'))
         load_fonts()
 
@@ -133,9 +133,9 @@ class SystemTrayManager(QSystemTrayIcon):
         config.set("autostart", checked)
 
     def set_state(self, state, message=""):
-        self.setIcon(tray_icon(state))
-        status = {"listening": "Recording", "transcribing": "Processing", "error": "Microphone error"}
-        self.setToolTip(message or tr(status.get(state, "Ready")))
+        self.setIcon(status_icon(state))
+        status = {"listening": "On · click to stop", "transcribing": "Processing", "error": "Microphone error"}
+        self.setToolTip(tr('Voice-to-Text Windows') + "\n" + (message or tr(status.get(state, "Off · click to dictate"))))
 
     def _on_tray_activated(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
