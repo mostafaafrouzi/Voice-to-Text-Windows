@@ -29,6 +29,7 @@ from app.version import __version__, __app_name__
 from app.core.engine import SpeechEngine, SpeechState
 from app.core.injector import copy_to_clipboard
 from app.core.audio_meter import get_input_devices
+from app.core.autostart import STARTUP_FLAG, upgrade_autostart
 from app.core.hotkey import HotkeyManager
 from app.core.updater import check_updates_background, UpdateResult
 from app.ui.fonts import load_fonts, FONT_FAMILY
@@ -123,10 +124,9 @@ def main():
     # موتور Streaming
     engine = SpeechEngine()
 
-    # ویجت شناور
+    # ویجت شناور؛ تا شروع دیکته یا درخواست کاربر پنهان می‌ماند
     pill = FloatingPillWidget(engine)
-    pill.show()
-    pill.raise_()
+    upgrade_autostart()
 
     # سیستم‌تری با آیکون استاندارد
     tray = SystemTrayManager()
@@ -181,7 +181,6 @@ def main():
     cur_hotkey = config.get("hotkey", "ctrl+alt+v").upper()
     print("=" * 60)
     print(tr('Voice-to-Text Windows v{} started.').format(__version__))
-    print(tr('Widget ready.'))
     print(tr('Shortcut: {}').format(cur_hotkey))
     print(tr('Tray icon ready.'))
 
@@ -195,12 +194,13 @@ def main():
             6000
         )
     elif hotkey_registered:
-        tray.showMessage(
-            "Voice-to-Text Windows",
-            tr('Ready. Press {} to dictate.').format(cur_hotkey),
-            tray.MessageIcon.Information,
-            4000
-        )
+        if STARTUP_FLAG not in sys.argv:
+            tray.showMessage(
+                "Voice-to-Text Windows",
+                tr('Ready. Press {} to dictate.').format(cur_hotkey),
+                tray.MessageIcon.Information,
+                4000
+            )
     else:
         tray.showMessage(tr('Shortcut unavailable'), tr('Choose another shortcut in Settings.'))
     print("=" * 60)
@@ -255,7 +255,7 @@ def main():
         elif action == "cancel" and engine.state in (SpeechState.LISTENING, SpeechState.TRANSCRIBING):
             engine.cancel()
         elif action == "widget":
-            pill.setVisible(not pill.isVisible())
+            pill.toggle_visible()
         elif action in SPEECH_LANGUAGES:
             select_language(action)
 
@@ -272,7 +272,7 @@ def main():
     tray.language_selected.connect(select_language)
     tray.copy_requested.connect(copy_latest)
     tray.cancel_requested.connect(engine.cancel)
-    tray.show_widget_requested.connect(pill.show)
+    tray.show_widget_requested.connect(pill.show_pinned)
     tray.open_settings_requested.connect(open_settings)
     pill.open_settings_requested.connect(open_settings)
 

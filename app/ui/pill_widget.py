@@ -10,6 +10,7 @@ from PySide6.QtGui import (
     QFont, QIcon, QPixmap, QLinearGradient, QRadialGradient
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QWidget, QHBoxLayout, QVBoxLayout, QPushButton, QLabel, QMenu,
     QGraphicsDropShadowEffect, QToolTip, QSizePolicy
 )
@@ -215,6 +216,10 @@ class FloatingPillWidget(QWidget):
         self._is_dragging = False
         self._current_theme_name = "dark"
         self._colors = {}
+        self._auto_shown = False  # Opened by a recording, so it closes again afterwards.
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self._auto_hide)
 
         self._init_ui()
         self.update_theme()
@@ -394,6 +399,27 @@ class FloatingPillWidget(QWidget):
         if self.engine.state == SpeechState.IDLE:
             self.status_label.setText(self._get_idle_text())
 
+    def show_pinned(self):
+        """Show the widget until the user hides it."""
+        self._auto_shown = False
+        self._hide_timer.stop()
+        self.show()
+        self.raise_()
+
+    def toggle_visible(self):
+        if self.isVisible():
+            self.hide()
+        else:
+            self.show_pinned()
+
+    def _auto_hide(self):
+        if not self._auto_shown:
+            return
+        if self.underMouse() or QApplication.activePopupWidget():
+            self._hide_timer.start(1000)  # The user is still using the widget.
+            return
+        self.hide()
+
     def _apply_no_activate(self):
         try:
             hwnd = int(self.winId())
@@ -424,6 +450,9 @@ class FloatingPillWidget(QWidget):
 
     @Slot(str, str)
     def _update_state_ui(self, state: str, message: str):
+        self._hide_timer.stop()
+        if self._auto_shown and state not in (SpeechState.LISTENING, SpeechState.TRANSCRIBING):
+            self._hide_timer.start(6000 if state == SpeechState.ERROR else 2500)
         self.mic_btn.set_state(state)
         self.wave_widget.set_state(state)
         self.mic_btn.setToolTip(tr('Stop recording') if state == SpeechState.LISTENING else tr('Dictate'))
@@ -434,6 +463,7 @@ class FloatingPillWidget(QWidget):
             self.status_label.setText(tr('Listening…'))
             self.status_label.setStyleSheet(f"color: {c['mic_listening']}; font-weight: bold;")
             if not self.isVisible():
+                self._auto_shown = True
                 self.show()
 
         elif state == SpeechState.TRANSCRIBING:

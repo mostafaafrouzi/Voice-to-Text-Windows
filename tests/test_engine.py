@@ -116,3 +116,59 @@ def test_live_recovers_initial_words_when_field_becomes_focused(inject):
         assert inject.call_args.args[:3] == ("تازه", (4, 5, 6), "live_direct")
     finally:
         engine.close()
+
+
+def test_live_without_a_field_makes_the_text_available_to_copy():
+    engine = make_engine()
+    engine.on_result = Mock()
+    session = engine._session
+    try:
+        for words in ("کتاب", "ها", "نقطه"):
+            engine._live_words(session, words, None)
+        engine.on_result.assert_called()
+        engine._capture_finished(session, "")
+        assert engine.state == SpeechState.ERROR
+        assert engine.latest_text == "کتاب\u200cها."
+    finally:
+        engine.close()
+
+
+@patch("app.core.engine.inject_text", return_value=True)
+def test_live_joins_persian_suffixes_delivered_separately(inject):
+    engine = make_engine()
+    session = engine._session
+    target = (1, 2, 3)
+    try:
+        engine._live_words(session, "کتاب", None)
+        for words in ("ها", "را", "سریع", "تر", "بخوان"):
+            engine._live_words(session, words, target)
+        expected = "کتاب\u200cها را سریع\u200cتر بخوان"
+        assert "".join(call.args[0] for call in inject.call_args_list) == expected
+        assert engine.latest_text == expected
+        session.settings["enable_half_space"] = False
+        engine._live_words(session, "ها", target)
+        assert engine.latest_text == expected + " ها"
+    finally:
+        engine.close()
+
+
+@patch("app.core.engine.play_cancel_sound")
+@patch("app.core.engine.play_start_sound")
+@patch("app.core.engine.config.all", side_effect=lambda: dict(DEFAULT_CONFIG))
+@patch("app.core.engine.LiveAudioRecorder")
+def test_new_recording_starts_while_cancelled_recorder_is_finishing(recorder, *_):
+    old, new = Mock(), Mock()
+    recorder.side_effect = [old, new]
+    engine = StreamingSpeechEngine()
+    try:
+        engine.start_listening()
+        old_session = engine._session
+        engine.cancel()
+        engine.start_listening()
+        new.start.assert_called_once()
+        engine._capture_finished(old_session, "")
+        assert engine.state == SpeechState.LISTENING
+        engine.stop_and_finalize()
+        new.stop.assert_called_once_with()
+    finally:
+        engine.close()

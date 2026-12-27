@@ -24,6 +24,34 @@ class TestTextCleaner(unittest.TestCase):
         res = clean_text("ایران پرانتز باز پایتخت تهران پرانتز بسته کشوری زیباست", language="fa-IR")
         self.assertEqual(res, "ایران (پایتخت تهران) کشوری زیباست")
 
+    def test_ordinary_persian_words_are_not_commands(self):
+        for text in ("نقطه ضعف من این است", "این نقطه شروع کار است", "دکمه اینتر را بزن",
+                     "از نقطه صفر شروع کردیم", "نقطه های قرمز"):
+            result = clean_text(text, language="fa-IR", enable_half_space=False)
+            self.assertEqual(result, text)
+
+    def test_persian_commands_still_work_anywhere(self):
+        for text, expected in (
+            ("سلام نقطه به خانه رفتم نقطه", "سلام. به خانه رفتم."),
+            ("منظورم همین نقطه", "منظورم همین."),
+            ("منظورم همین نقطه خط جدید سلام", "منظورم همین.\nسلام"),
+            ("پایان نقطه اینتر", "پایان.\n"),
+            ("سلام علامت نقطه ضعف دارم", "سلام. ضعف دارم"),
+            ("نقطه", "."), ("اینتر", "\n"), ("سه نقطه", "..."), ("دو نقطه", ":"),
+        ):
+            self.assertEqual(clean_text(text, language="fa-IR"), expected)
+
+    def test_previous_text_decides_a_split_command(self):
+        self.assertEqual(clean_text("نقطه خوبی", language="fa-IR", previous=" این"), "نقطه خوبی")
+        self.assertEqual(clean_text("نقطه خوبی", language="fa-IR", previous=" سلام"), ". خوبی")
+
+    def test_ordinary_english_words_are_not_commands(self):
+        for text in ("the trial period ended", "please enter your name", "a dash of salt", "this period was hard"):
+            self.assertEqual(clean_text(text, language="en-US", capitalize=False), text)
+        for text, expected in (("see you next time period", "see you next time."), ("hello enter goodbye", "hello\ngoodbye"),
+                               ("done period new line next", "done.\nnext"), ("one dash two", "one - two")):
+            self.assertEqual(clean_text(text, language="en-US", capitalize=False), expected)
+
     def test_persian_half_space(self):
         res = clean_text("من به خانه می روم و کتاب ها را می خوانم", language="fa-IR")
         expected = f"من به خانه می{ZWNJ}روم و کتاب{ZWNJ}ها را می{ZWNJ}خوانم"

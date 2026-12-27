@@ -5,8 +5,11 @@ from app.i18n import tr
 """
 import json
 import threading
+import urllib.error
 import urllib.request
 from packaging.version import Version
+from app.config import config
+from app.core.network import proxy_opener
 from app.version import __version__, __releases_api__, __github_url__, __app_name__
 
 
@@ -32,7 +35,7 @@ def check_for_updates(timeout: int = 8) -> UpdateResult:
                 "Accept": "application/vnd.github.v3+json"
             }
         )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with proxy_opener(config.get("proxy")).open(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
 
         tag = data.get("tag_name", "").lstrip("v")
